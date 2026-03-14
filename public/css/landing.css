@@ -1,0 +1,75 @@
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: url('/images/torch1.jpg') no-repeat center center/cover;
+    min-height: 100vh;
+    position: relative;
+    color: white;
+}
+
+.overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(79, 174, 167, 0.37);
+}
+
+.content {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    top: 20%;
+}
+
+h1 {
+    font-size: 60px;
+    letter-spacing: 3px;
+    margin-bottom: 10px;
+}
+
+p {
+    font-size: 18px;
+    margin-bottom: 50px;
+}
+
+.roles {
+    display: flex;
+    justify-content: center;
+    gap: 40px;
+}
+
+.role-card {
+    background: #035353ce;
+    color: #ffffff;
+    padding: 30px;
+    width: 260px;
+    border-radius: 12px;
+    text-decoration: none;
+    box-shadow: 0px 8px 20px rgba(0, 0, 0, 0.3);
+    transition: 0.3s;
+    
+}
+.role-card:hover{
+     background: #035353ce;
+    color: rgb(255, 255, 255);
+    padding: 30px;
+    width: 260px;
+    transition: 0.3s;
+}
+.role-card:hover {
+    transform: translateY(-10px);
+    background: #09adadce;
+}
+
+.role-title {
+    margin-top: 15px;
+    font-weight: bold;
+    font-size: 18px;
+}
