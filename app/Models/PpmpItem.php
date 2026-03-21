@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExposesPrimaryKeyAsId;
 use Illuminate\Database\Eloquent\Model;
 
 class PpmpItem extends Model
 {
+    use ExposesPrimaryKeyAsId;
+
+    protected $primaryKey = 'ppmp_item_id';
+
     protected $fillable = [
         'ppmp_id',
         'category_id',

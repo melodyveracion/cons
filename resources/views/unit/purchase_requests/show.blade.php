@@ -10,6 +10,8 @@
         'Confirmed' => 'status-badge status-confirmed',
         'Completed' => 'status-badge status-completed',
         'Disapproved' => 'status-badge status-disapproved',
+        'Canceled' => 'status-badge status-disapproved',
+        'On-Going' => 'status-badge status-confirmed',
         default => 'status-badge status-draft',
     };
 @endphp
@@ -108,24 +110,25 @@
     </table>
 </div>
 
+@php
+    $noticePath = $purchaseRequest->bac_notice_path ?? $purchaseRequest->award_notice_path ?? $purchaseRequest->failure_notice_path ?? null;
+    $noticeType = $purchaseRequest->bac_notice_type ?? ($purchaseRequest->award_notice_path ? 'awarded' : ($purchaseRequest->failure_notice_path ? 'failed' : null));
+    $noticeLabel = match ($noticeType ?? '') {
+        'awarded' => 'Award Notice',
+        'canceled' => 'Canceled Notice',
+        'failed' => 'Failure Notice',
+        'on_going' => 'On-Going Notice',
+        default => 'BAC Notice',
+    };
+@endphp
 <div class="page-card">
     <h2>Decision & BAC Notices</h2>
     <table>
         <tr>
-            <th width="220">Award Notice</th>
+            <th width="220">{{ $noticeLabel }}</th>
             <td>
-                @if($purchaseRequest->award_notice_path)
-                    <a href="{{ asset('storage/' . $purchaseRequest->award_notice_path) }}" target="_blank">Open Award Notice</a>
-                @else
-                    Not available
-                @endif
-            </td>
-        </tr>
-        <tr>
-            <th>Failure Notice</th>
-            <td>
-                @if($purchaseRequest->failure_notice_path)
-                    <a href="{{ asset('storage/' . $purchaseRequest->failure_notice_path) }}" target="_blank">Open Failure Notice</a>
+                @if($noticePath)
+                    <a href="{{ asset('storage/' . $noticePath) }}" target="_blank">Open {{ $noticeLabel }}</a>
                 @else
                     Not available
                 @endif
@@ -134,11 +137,11 @@
     </table>
 
     <div class="action-row">
-        @if(in_array($purchaseRequest->status, ['Draft', 'Disapproved'], true))
+        @if(in_array($purchaseRequest->status, ['Draft', 'Disapproved', 'Canceled'], true))
             <a href="{{ route('unit.pr.edit', $purchaseRequest->id) }}" class="btn btn-primary">Edit Request</a>
         @endif
 
-        @if(in_array($purchaseRequest->status, ['Draft', 'Disapproved'], true))
+        @if(in_array($purchaseRequest->status, ['Draft', 'Disapproved', 'Canceled'], true))
             <form action="{{ route('unit.pr.submit', $purchaseRequest->id) }}" method="POST" data-confirm="Submit this purchase request for validation?">
                 @csrf
                 <button type="submit" class="btn-create">Submit Request</button>

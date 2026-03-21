@@ -120,9 +120,8 @@ Route::middleware([NoCache::class, 'bac'])->get('/bac/dashboard', function () {
     return view('bac.dashboard');
 });
 
-Route::middleware([NoCache::class, 'unit'])->get('/dashboard', function () {
-    return view('unit.dashboard');
-});
+Route::middleware([NoCache::class, 'unit'])->get('/dashboard', [UnitController::class, 'dashboard'])
+    ->name('unit.dashboard');
 
 /*
 |--------------------------------------------------------------------------
@@ -172,6 +171,8 @@ Route::middleware([NoCache::class, 'admin'])->prefix('admin')->group(function ()
         ->name('admin.ppmp.validate');
     Route::get('/ppmp/{id}/details', [AdminPpmpController::class, 'show'])
         ->name('admin.ppmp.show');
+    Route::get('/ppmp/{id}/review', [AdminPpmpController::class, 'review'])
+        ->name('admin.ppmp.review');
     Route::post('/ppmp/{id}/approve', [AdminPpmpController::class, 'approve'])
         ->name('admin.ppmp.approve');
     Route::post('/ppmp/{id}/disapprove', [AdminPpmpController::class, 'disapprove'])
@@ -193,6 +194,8 @@ Route::middleware([NoCache::class, 'admin'])->prefix('admin')->group(function ()
 */
 
 Route::middleware([NoCache::class, 'unit'])->prefix('unit')->group(function () {
+    Route::post('/fund-source', [UnitController::class, 'setActiveFundSource'])
+        ->name('unit.fund-source.set');
     Route::get('/ppmp', [PpmpController::class, 'index'])->name('unit.ppmp.index');
     Route::get('/ppmp/create', [PpmpController::class, 'create'])->name('unit.ppmp.create');
     Route::post('/ppmp/store', [PpmpController::class, 'store'])->name('unit.ppmp.store');
@@ -243,6 +246,8 @@ Route::middleware([NoCache::class, 'unit'])->prefix('unit')->group(function () {
 Route::middleware([NoCache::class, 'bac'])->prefix('bac')->group(function () {
     Route::get('/purchase-requests', [BacPurchaseRequestController::class, 'index'])
         ->name('bac.pr.index');
+    Route::get('/upload-notice', [BacPurchaseRequestController::class, 'uploadNoticeIndex'])
+        ->name('bac.uploadNotice.index');
     Route::get('/purchase-requests/{id}', [BacPurchaseRequestController::class, 'show'])
         ->name('bac.pr.show');
     Route::get('/purchase-requests/{id}/print', [BacPurchaseRequestController::class, 'print'])

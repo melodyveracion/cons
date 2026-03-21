@@ -2,17 +2,17 @@
 
 @section('content')
 <div class="page-shell">
-    <div class="inline-actions" style="justify-content:space-between; align-items:flex-start;">
+    <div class="page-header page-header--actions">
         <div>
             <h1 class="page-title">Manage Users</h1>
             <p class="page-subtitle">
-                View unit and BAC accounts, including the department / unit assignment and the fund source linked to each unit user.
+                Unit and BAC accounts. Each unit has one user with access to all fund sources under that unit.
             </p>
         </div>
-        <a href="/admin/users/create" class="btn-primary">+ Create New User</a>
+        <a href="/admin/users/create" class="btn-primary">+ Create User</a>
     </div>
 
-    <div class="panel-card">
+    <div class="panel-card panel-card--table">
         <div class="table-responsive">
             <table class="user-table">
                 <thead>
@@ -21,7 +21,7 @@
                         <th>Email</th>
                         <th>Role</th>
                         <th>Department / Unit</th>
-                        <th>Fund Source</th>
+                        <th>Fund Source Access</th>
                         <th>Status</th>
                         <th width="200">Actions</th>
                     </tr>
@@ -36,7 +36,13 @@
                             <td>{{ $user->email }}</td>
                             <td>{{ strtoupper($user->role) }}</td>
                             <td>{{ $user->department_name ?: 'Not assigned' }}</td>
-                            <td>{{ $user->fund_source_name ?: 'Not assigned' }}</td>
+                            <td>
+                                @if($user->role === 'unit')
+                                    {{ $user->department_name ? 'All fund sources under assigned unit' : 'Unit not assigned yet' }}
+                                @else
+                                    {{ $user->fund_source_name ?: 'Not applicable' }}
+                                @endif
+                            </td>
                             <td>
                                 <span class="{{ $user->status == 'active' ? 'status-active' : 'status-inactive' }}">
                                     {{ ucfirst($user->status) }}

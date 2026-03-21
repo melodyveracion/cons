@@ -5,7 +5,7 @@
 @section('content')
 <div class="page-header">
     <div>
-        <h1>My Account</h1>
+        <h1>Account Management</h1>
         <p>Review your BAC account information and update your password when necessary.</p>
     </div>
     <a href="{{ route('password.change') }}" class="btn btn-primary">Change Password</a>

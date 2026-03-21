@@ -6,21 +6,21 @@
 <div class="page-header">
     <div>
         <h1>Create Purchase Request</h1>
-        <p>Create a new purchase request using your assigned department and fund source.</p>
+        <p>Create a new purchase request from an approved PPMP under the fund source you are currently viewing.</p>
     </div>
     <a href="{{ route('unit.pr.index') }}" class="btn btn-primary">Back to Requests</a>
 </div>
 
 <div class="page-card">
-    <h2>Assigned Account Details</h2>
+    <h2>Unit Account Details</h2>
     <div class="info-grid">
         <div class="info-item">
             <span class="info-label">Department / Unit</span>
             <div class="info-value">{{ $departmentName ?: 'Not assigned yet' }}</div>
         </div>
         <div class="info-item">
-            <span class="info-label">Fund Source</span>
-            <div class="info-value">{{ $fundSourceName ?: 'Not assigned yet' }}</div>
+            <span class="info-label">Current Dashboard View</span>
+            <div class="info-value">{{ $fundSourceName ?: 'All fund sources' }}</div>
         </div>
     </div>
 </div>
@@ -41,7 +41,7 @@
             <select id="ppmp_selector" name="ppmp_id" onchange="this.form.submit()">
                 @foreach($approvedPpmps as $ppmp)
                     <option value="{{ $ppmp->id }}" {{ (string) ($selectedPpmp->id ?? '') === (string) $ppmp->id ? 'selected' : '' }}>
-                        PPMP #{{ $ppmp->id }} | FY {{ $ppmp->fiscal_year ?: '-' }} | {{ $ppmp->status }}
+                        {{ $ppmp->ppmp_no ?: ('Draft Ref #' . $ppmp->id) }} | FY {{ $ppmp->fiscal_year ?: '-' }} | {{ $ppmp->status }}
                     </option>
                 @endforeach
             </select>
@@ -55,7 +55,7 @@
                 <div class="info-grid" style="margin-bottom:18px;">
                     <div class="info-item">
                         <span class="info-label">Selected PPMP</span>
-                        <div class="info-value">PPMP #{{ $selectedPpmp->id }}</div>
+                        <div class="info-value">{{ $selectedPpmp->ppmp_no ?: ('Draft Ref #' . $selectedPpmp->id) }}</div>
                         <div class="info-subtext">Fiscal Year {{ $selectedPpmp->fiscal_year ?: '-' }} | {{ $selectedPpmp->status }}</div>
                     </div>
                     <div class="info-item">

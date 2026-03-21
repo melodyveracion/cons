@@ -25,8 +25,11 @@ class PpmpController extends Controller
             $query->where('ppmps.department_unit_id', $request->department_unit_id);
         }
 
-        $ppmps = $query->orderByDesc('ppmps.id')->get();
-        $departments = DB::table('department_units')->orderBy('name')->get();
+        $ppmps = $query->orderByDesc('ppmps.ppmp_id')->get();
+        $departments = DB::table('department_units')
+            ->selectRaw('department_unit_id as id, name')
+            ->orderBy('name')
+            ->get();
         $summary = [
             'total' => DB::table('ppmps')->count(),
             'submitted' => DB::table('ppmps')->where('status', 'Submitted')->count(),
@@ -40,14 +43,14 @@ class PpmpController extends Controller
     public function show($id)
     {
         $ppmp = $this->baseQuery()
-            ->where('ppmps.id', $id)
+            ->where('ppmps.ppmp_id', $id)
             ->firstOrFail();
 
         $items = DB::table('ppmp_items')
-            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.category_id')
             ->where('ppmp_items.ppmp_id', $id)
             ->select('ppmp_items.*', 'categories.name as category_name')
-            ->orderBy('ppmp_items.id')
+            ->orderBy('ppmp_items.ppmp_item_id')
             ->get();
 
         $totals = [
@@ -63,17 +66,35 @@ class PpmpController extends Controller
         $reviewerName = null;
         if ($ppmp->reviewed_by) {
             $reviewerName = DB::table('users')
-                ->where('id', $ppmp->reviewed_by)
+                ->where('user_id', $ppmp->reviewed_by)
                 ->value('name');
         }
 
         return view('admin.ppmp.show', compact('ppmp', 'items', 'totals', 'reviewerName'));
     }
 
-    public function approve($id)
+    public function review($id)
     {
+        $ppmp = $this->baseQuery()
+            ->where('ppmps.ppmp_id', $id)
+            ->firstOrFail();
+
+        if ($ppmp->status !== 'Submitted') {
+            return redirect()->route('admin.ppmp.validate')
+                ->with('error', 'Only submitted PPMP records can be reviewed.');
+        }
+
+        return view('admin.ppmp.review', compact('ppmp'));
+    }
+
+    public function approve(Request $request, $id)
+    {
+        $request->validate([
+            'ppmp_no' => 'required|string|max:255|unique:ppmps,ppmp_no',
+        ]);
+
         $ppmp = Ppmp::query()
-            ->where('id', $id)
+            ->whereKey($id)
             ->where('status', 'Submitted')
             ->first();
 
@@ -85,6 +106,7 @@ class PpmpController extends Controller
 
         $ppmp->update([
             'status' => 'Approved',
+            'ppmp_no' => trim((string) $request->ppmp_no),
             'review_remarks' => null,
             'reviewed_by' => Auth::id(),
             'reviewed_at' => now(),
@@ -92,7 +114,8 @@ class PpmpController extends Controller
 
         $this->notifyPpmpStatus($ppmp, 'Approved');
 
-        return back()->with('success', 'PPMP approved successfully.');
+        return redirect()->route('admin.ppmp.validate')
+            ->with('success', 'PPMP approved. Next: passed to unit to create purchase requests.');
     }
 
     public function disapprove(Request $request, $id)
@@ -102,7 +125,7 @@ class PpmpController extends Controller
         ]);
 
         $ppmp = Ppmp::query()
-            ->where('id', $id)
+            ->whereKey($id)
             ->where('status', 'Submitted')
             ->first();
 
@@ -121,7 +144,8 @@ class PpmpController extends Controller
 
         $this->notifyPpmpStatus($ppmp, 'Returned to Draft', $request->reason);
 
-        return back()->with('success', 'PPMP returned to draft successfully.');
+        return redirect()->route('admin.ppmp.validate')
+            ->with('success', 'PPMP returned to draft. Unit will revise and resubmit.');
     }
 
     public function consolidated()
@@ -135,7 +159,7 @@ class PpmpController extends Controller
     {
         $rows = $this->consolidatedRowsQuery()->get();
         $uniqueFundSources = $rows->pluck('fund_source_name')
-            ->filter(fn ($value) => !empty($value) && $value !== 'Unassigned')
+            ->filter(fn($value) => !empty($value) && $value !== 'Unassigned')
             ->unique()
             ->values();
 
@@ -159,7 +183,7 @@ class PpmpController extends Controller
     {
         $ppmps = $this->baseQuery()
             ->orderBy('department_name')
-            ->orderByDesc('ppmps.id')
+            ->orderByDesc('ppmps.ppmp_id')
             ->get();
 
         return view('admin.ppmp.unit', compact('ppmps'));
@@ -168,25 +192,26 @@ class PpmpController extends Controller
     private function baseQuery()
     {
         return Ppmp::query()
-            ->leftJoin('users', 'ppmps.user_id', '=', 'users.id')
-            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.id')
+            ->leftJoin('users', 'ppmps.user_id', '=', 'users.user_id')
+            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->select(
                 'ppmps.*',
+                DB::raw('ppmps.ppmp_id as id'),
                 'users.name as user_name',
                 'users.email as user_email',
                 'department_units.name as department_name',
                 'fund_sources.name as fund_source_name',
-                DB::raw('(select count(*) from ppmp_items where ppmp_items.ppmp_id = ppmps.id) as items_count'),
-                DB::raw('(select coalesce(sum(ppmp_items.estimated_budget), 0) from ppmp_items where ppmp_items.ppmp_id = ppmps.id) as total_estimated_budget')
+                DB::raw('(select count(*) from ppmp_items where ppmp_items.ppmp_id = ppmps.ppmp_id) as items_count'),
+                DB::raw('(select coalesce(sum(ppmp_items.estimated_budget), 0) from ppmp_items where ppmp_items.ppmp_id = ppmps.ppmp_id) as total_estimated_budget')
             );
     }
 
     private function consolidatedRowsQuery()
     {
         return DB::table('ppmps')
-            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.id')
+            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->select(
                 DB::raw('COALESCE(department_units.name, "Unassigned") as department_name'),
                 DB::raw('COALESCE(fund_sources.name, "Unassigned") as fund_source_name'),
@@ -206,13 +231,13 @@ class PpmpController extends Controller
             return;
         }
 
-        $message = 'PPMP #' . $ppmp->id . ' was ' . strtolower($status) . '.';
+        $message = $this->ppmpReferenceLabel($ppmp) . ' was ' . strtolower($status) . '.';
         if ($reason) {
             $message .= ' Reason: ' . $reason;
         }
 
         Notification::create([
-            'user_id' => $owner->id,
+            'user_id' => $owner->user_id,
             'type' => 'ppmp',
             'reference_id' => $ppmp->id,
             'status' => $status,
@@ -231,5 +256,12 @@ class PpmpController extends Controller
                 // In-app notification already preserves the status update.
             }
         }
+    }
+
+    private function ppmpReferenceLabel(Ppmp $ppmp): string
+    {
+        return $ppmp->ppmp_no
+            ? 'PPMP ' . $ppmp->ppmp_no
+            : 'PPMP draft ref #' . $ppmp->id;
     }
 }

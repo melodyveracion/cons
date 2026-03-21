@@ -4,7 +4,7 @@
 <div class="page-shell">
     <div class="page-header">
         <div>
-            <h1 class="page-title">My Account</h1>
+            <h1 class="page-title">Account Management</h1>
             <p class="page-subtitle">
                 Review your administrator details and move to password management when you need to secure the account.
             </p>

@@ -14,7 +14,7 @@
             <table>
                 <thead>
                     <tr>
-                        <th>ID</th>
+                        <th>PPMP No.</th>
                         <th>Fiscal Year</th>
                         <th>Owner</th>
                         <th>Department / Unit</th>
@@ -35,7 +35,7 @@
                             };
                         @endphp
                         <tr>
-                            <td>#{{ $ppmp->id }}</td>
+                            <td>{{ $ppmp->ppmp_no ?: ('Draft Ref #' . $ppmp->id) }}</td>
                             <td>{{ $ppmp->fiscal_year ?: '-' }}</td>
                             <td>{{ $ppmp->user_name ?? 'Unknown User' }}</td>
                             <td>{{ $ppmp->department_name ?? 'Unassigned' }}</td>

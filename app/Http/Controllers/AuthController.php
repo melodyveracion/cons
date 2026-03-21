@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\UnitFundDepartmentResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -49,19 +50,7 @@ class AuthController extends Controller
             return $this->redirectByRole(Auth::user());
         }
 
-        $fundSourceGroups = DB::table('fund_sources')
-            ->leftJoin('department_units', 'fund_sources.department_unit_id', '=', 'department_units.id')
-            ->select(
-                'fund_sources.id',
-                'fund_sources.name',
-                'department_units.name as department_name'
-            )
-            ->orderBy('department_units.name')
-            ->orderBy('fund_sources.name')
-            ->get()
-            ->groupBy(fn ($fundSource) => $fundSource->department_name ?: 'Unassigned Unit');
-
-        return view('auth.unit-login', compact('fundSourceGroups'));
+        return view('auth.unit-login');
     }
 
     public function showBacLogin()
@@ -136,8 +125,13 @@ class AuthController extends Controller
         $request->session()->regenerate();
         $request->session()->forget([$attemptsKey, $lockedKey]);
 
-        /** @var User $user */
-        $user = User::findOrFail(Auth::id());
+        /** @var User|null $user */
+        $user = Auth::user();
+        if (!$user instanceof User) {
+            return back()->withErrors([
+                'email' => 'Could not restore your session. Please try logging in again.',
+            ])->withInput();
+        }
         $currentPath = $request->path();
 
         if (($user->status ?? null) === 'inactive') {
@@ -395,59 +389,49 @@ class AuthController extends Controller
             'password' => is_string($request->input('password')) ? $request->input('password') : null,
         ];
 
-        if ($request->is('unit/login')) {
-            $payload['fund_source_id'] = $request->input('fund_source_id');
-        }
-
         $rules = [
             'email' => 'required|email',
             'password' => 'required|string',
         ];
 
-        if ($request->is('unit/login')) {
-            $rules['fund_source_id'] = 'required|integer|exists:fund_sources,id';
-        }
-
         return validator($payload, $rules, [
             'email.required' => 'Email is required.',
             'password.required' => 'Password is required.',
-            'fund_source_id.required' => 'Please select your assigned fund source.',
         ])->validate();
     }
 
     private function ensureUnitFundAccess(Request $request, User $user)
     {
-        if (!$user->department_unit_id || !$user->fund_source_id) {
+        if (!$user->department_unit_id) {
             return $this->logoutWithFundSourceError(
                 $request,
-                'This unit account is not fully assigned to a college/unit and fund source yet. Please contact the administrator.'
+                'This unit account is not assigned to a college/unit yet. Please contact the administrator.'
             );
         }
 
-        $selectedFundSource = DB::table('fund_sources')
-            ->select('id', 'department_unit_id')
-            ->where('id', $request->integer('fund_source_id'))
-            ->first();
+        $resolvedDepartmentId = UnitFundDepartmentResolver::resolvedDepartmentId($user->department_unit_id);
+        $availableFundSources = UnitFundDepartmentResolver::fundSourcesForDepartment($user->department_unit_id);
 
-        if (!$selectedFundSource) {
+        if (!$resolvedDepartmentId || $availableFundSources->isEmpty()) {
             return $this->logoutWithFundSourceError(
                 $request,
-                'The selected fund source is invalid.'
+                'No valid fund sources are available for this unit account yet. Please contact the administrator.'
             );
         }
 
-        if ((int) $selectedFundSource->id !== (int) $user->fund_source_id) {
-            return $this->logoutWithFundSourceError(
-                $request,
-                'The selected fund source does not match this unit account.'
-            );
+        $activeFundSourceId = (int) $request->session()->get('unit_active_fund_source_id');
+        $activeFundSource = $availableFundSources->first(
+            fn ($fundSource) => (int) $fundSource->id === $activeFundSourceId
+        );
+
+        if ($activeFundSource) {
+            return null;
         }
 
-        if ((int) $selectedFundSource->department_unit_id !== (int) $user->department_unit_id) {
-            return $this->logoutWithFundSourceError(
-                $request,
-                'The selected fund source does not belong to your assigned college/unit.'
-            );
+        if ($availableFundSources->count() === 1) {
+            $request->session()->put('unit_active_fund_source_id', (int) $availableFundSources->first()->id);
+        } else {
+            $request->session()->forget('unit_active_fund_source_id');
         }
 
         return null;
@@ -461,7 +445,7 @@ class AuthController extends Controller
 
         return redirect('/unit/login')
             ->withErrors([
-                'fund_source_id' => $message,
+                'email' => $message,
             ])
             ->withInput($request->except('password'));
     }

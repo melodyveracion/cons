@@ -20,8 +20,8 @@ class UserController extends Controller
     public function index()
     {
         $users = User::query()
-            ->leftJoin('department_units', 'users.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'users.fund_source_id', '=', 'fund_sources.id')
+            ->leftJoin('department_units', 'users.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'users.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->where('users.role', '!=', 'admin')
             ->select(
                 'users.*',
@@ -40,7 +40,7 @@ class UserController extends Controller
     public function create()
     {
         $departments = DB::table('department_units')
-            ->select('id', 'name')
+            ->selectRaw('department_unit_id as id, name')
             ->orderBy('name', 'asc')
             ->get();
 
@@ -55,7 +55,7 @@ class UserController extends Controller
         $user = $this->findManageableUserOrFail((int) $id);
 
         $departments = DB::table('department_units')
-            ->select('id', 'name')
+            ->selectRaw('department_unit_id as id, name')
             ->orderBy('name', 'asc')
             ->get();
 
@@ -74,40 +74,27 @@ class UserController extends Controller
 
         $request->validate([
             'name' => 'required|string|max:255|regex:/^[A-Za-z\s]+$/',
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
+            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->user_id, 'user_id')],
             'contact_number' => 'required|digits_between:7,15',
             'status' => 'required|in:active,inactive',
-            'department_unit_id' => 'nullable|exists:department_units,id',
-            'fund_source_id' => 'nullable|exists:fund_sources,id'
+            'department_unit_id' => 'nullable|exists:department_units,department_unit_id',
         ]);
 
         $email = strtolower(trim((string) $request->email));
 
         // UNIT validation
         if ($user->role === 'unit') {
-
-            if (!$request->department_unit_id || !$request->fund_source_id) {
+            if (!$request->department_unit_id) {
                 return back()->withErrors([
-                    'error' => 'College and Fund Source are required for Unit.'
+                    'error' => 'College / Unit is required for Unit accounts.'
                 ])->withInput();
             }
 
-            $validFund = DB::table('fund_sources')
-                ->where('id', $request->fund_source_id)
-                ->where('department_unit_id', $request->department_unit_id)
-                ->exists();
-
-            if (!$validFund) {
-                return back()->withErrors([
-                    'fund_source_id' => 'Invalid Fund Source selection.'
-                ])->withInput();
-            }
-
-            $existingUnitUser = $this->findUnitUserByFundSource((int) $request->fund_source_id, $user->id);
+            $existingUnitUser = $this->findUnitUserByDepartment((int) $request->department_unit_id, $user->id);
 
             if ($existingUnitUser) {
                 return back()->withErrors([
-                    'fund_source_id' => 'This fund source is already assigned to another unit user: ' . $existingUnitUser->name . '.'
+                    'department_unit_id' => 'This unit already has a user account: ' . $existingUnitUser->name . '.'
                 ])->withInput();
             }
         }
@@ -120,9 +107,7 @@ class UserController extends Controller
             'department_unit_id' => $user->role === 'unit'
                 ? $request->department_unit_id
                 : null,
-            'fund_source_id' => $user->role === 'unit'
-                ? $request->fund_source_id
-                : null,
+            'fund_source_id' => null,
         ]);
 
         return redirect('/admin/users')
@@ -160,7 +145,7 @@ class UserController extends Controller
     public function getFundSources($departmentId)
     {
         $fundSources = DB::table('fund_sources')
-            ->select('id', 'name')
+            ->selectRaw('fund_src_id as id, name')
             ->where('department_unit_id', $departmentId)
             ->orderBy('name', 'asc')
             ->get();
@@ -190,28 +175,17 @@ class UserController extends Controller
         $temporaryPassword = Str::random(10);
 
         if ($request->role === 'unit') {
-            if (!$request->department_unit_id || !$request->fund_source_id) {
+            if (!$request->department_unit_id) {
                 return back()->withErrors([
-                    'error' => 'College and Fund Source are required for Unit.'
+                    'error' => 'College / Unit is required for Unit accounts.'
                 ])->withInput();
             }
 
-            $validFund = DB::table('fund_sources')
-                ->where('id', $request->fund_source_id)
-                ->where('department_unit_id', $request->department_unit_id)
-                ->exists();
-
-            if (!$validFund) {
-                return back()->withErrors([
-                    'fund_source_id' => 'Invalid Fund Source selection.'
-                ])->withInput();
-            }
-
-            $existingUnitUser = $this->findUnitUserByFundSource((int) $request->fund_source_id);
+            $existingUnitUser = $this->findUnitUserByDepartment((int) $request->department_unit_id);
 
             if ($existingUnitUser) {
                 return back()->withErrors([
-                    'fund_source_id' => 'This fund source is already assigned to another unit user: ' . $existingUnitUser->name . '.'
+                    'department_unit_id' => 'This unit already has a user account: ' . $existingUnitUser->name . '.'
                 ])->withInput();
             }
         }
@@ -225,7 +199,7 @@ class UserController extends Controller
                 'contact_number' => $request->contact_number,
                 'role' => $request->role,
                 'department_unit_id' => $request->role === 'unit' ? $request->department_unit_id : null,
-                'fund_source_id' => $request->role === 'unit' ? $request->fund_source_id : null,
+                'fund_source_id' => null,
                 'status' => $request->status,
                 'password' => Hash::make($temporaryPassword),
                 'must_change_password' => true
@@ -261,12 +235,12 @@ class UserController extends Controller
             ->with('success', 'User created successfully. The temporary password was sent to the user email.');
     }
 
-    private function findUnitUserByFundSource(int $fundSourceId, ?int $ignoreUserId = null): ?User
+    private function findUnitUserByDepartment(int $departmentUnitId, ?int $ignoreUserId = null): ?User
     {
         return User::query()
             ->where('role', 'unit')
-            ->where('fund_source_id', $fundSourceId)
-            ->when($ignoreUserId, fn ($query) => $query->where('id', '!=', $ignoreUserId))
+            ->where('department_unit_id', $departmentUnitId)
+            ->when($ignoreUserId, fn ($query) => $query->where('user_id', '!=', $ignoreUserId))
             ->first();
     }
 

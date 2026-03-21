@@ -6,21 +6,21 @@
 <div class="page-header">
     <div>
         <h1>Create PPMP</h1>
-        <p>Start a new PPMP using your currently assigned department and fund source.</p>
+        <p>Start a new PPMP under your assigned unit and choose which fund source it belongs to.</p>
     </div>
     <a href="{{ route('unit.ppmp.index') }}" class="btn btn-primary">Back to PPMP List</a>
 </div>
 
 <div class="page-card">
-    <h2>Assigned Account Details</h2>
+    <h2>Unit Account Details</h2>
     <div class="info-grid">
         <div class="info-item">
             <span class="info-label">Department / Unit</span>
             <div class="info-value">{{ $departmentName ?: 'Not assigned yet' }}</div>
         </div>
         <div class="info-item">
-            <span class="info-label">Fund Source</span>
-            <div class="info-value">{{ $fundSourceName ?: 'Not assigned yet' }}</div>
+            <span class="info-label">Current Dashboard View</span>
+            <div class="info-value">{{ $fundSourceName ?: 'No fund sources available' }}</div>
         </div>
     </div>
 </div>
@@ -35,6 +35,19 @@
         @csrf
         <input type="hidden" name="status" value="Draft">
 
+        <label for="fund_source_id">Fund Source</label>
+        <select id="fund_source_id" name="fund_source_id" required>
+            <option value="">Select Fund Source</option>
+            @foreach($fundSources as $fundSource)
+                <option value="{{ $fundSource->id }}" {{ (string) old('fund_source_id', $activeFundSourceId) === (string) $fundSource->id ? 'selected' : '' }}>
+                    {{ $fundSource->name }}
+                </option>
+            @endforeach
+        </select>
+        <p class="helper-text">
+            Choose which fund source this PPMP should belong to.
+        </p>
+
         <label for="fiscal_year">Fiscal Year</label>
         <input
             type="number"
@@ -46,7 +59,7 @@
             required
         >
 
-        <button type="submit" class="btn-create">Create Draft PPMP</button>
+        <button type="submit" class="btn-create" {{ $fundSources->isEmpty() ? 'disabled' : '' }}>Create Draft PPMP</button>
     </form>
 </div>
 @endsection

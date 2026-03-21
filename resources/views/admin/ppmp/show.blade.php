@@ -2,17 +2,17 @@
 
 @section('content')
 @php
-    $statusClass = match ($ppmp->status) {
-        'Approved' => 'status-badge status-approved',
-        'Submitted' => 'status-badge status-submitted',
-        default => 'status-badge status-draft',
-    };
+$statusClass = match ($ppmp->status) {
+'Approved' => 'status-badge status-approved',
+'Submitted' => 'status-badge status-submitted',
+default => 'status-badge status-draft',
+};
 @endphp
 
 <div class="page-shell">
     <div class="inline-actions" style="justify-content:space-between; align-items:flex-start;">
         <div>
-            <h1 class="page-title">PPMP Details #{{ $ppmp->id }}</h1>
+            <h1 class="page-title">PPMP Details {{ $ppmp->ppmp_no ?: ('Draft Ref #' . $ppmp->id) }}</h1>
             <p class="page-subtitle">
                 Review the PPMP header, assignment details, quarterly totals, and complete item breakdown before approving or returning it to draft.
             </p>
@@ -53,6 +53,10 @@
                     <span class="detail-label">Owner</span>
                     <div class="detail-value">{{ $ppmp->user_name ?? 'Unknown User' }}</div>
                     <div class="muted-text">{{ $ppmp->user_email ?? 'No email' }}</div>
+                </div>
+                <div class="detail-card">
+                    <span class="detail-label">PPMP Number</span>
+                    <div class="detail-value">{{ $ppmp->ppmp_no ?: 'Not assigned yet' }}</div>
                 </div>
                 <div class="detail-card">
                     <span class="detail-label">Fiscal Year</span>
@@ -114,18 +118,9 @@
             </div>
 
             @if($ppmp->status === 'Submitted')
-                <div class="action-stack" style="margin-top:16px;">
-                    <form action="{{ route('admin.ppmp.approve', $ppmp->id) }}" method="POST" data-confirm="Approve this PPMP?">
-                        @csrf
-                        <button type="submit" class="btn-primary">Approve PPMP</button>
-                    </form>
-
-                    <form action="{{ route('admin.ppmp.disapprove', $ppmp->id) }}" method="POST" data-confirm="Return this PPMP to draft?">
-                        @csrf
-                        <textarea name="reason" rows="3" placeholder="State the corrections the unit must fix" required></textarea>
-                        <button type="submit" class="btn-danger">Return to Draft</button>
-                    </form>
-                </div>
+            <div style="margin-top:16px;">
+                <a href="{{ route('admin.ppmp.review', $ppmp->id) }}" class="btn-primary">Approve / Return to Draft</a>
+            </div>
             @endif
         </div>
     </div>
@@ -154,26 +149,26 @@
                 </thead>
                 <tbody>
                     @forelse($items as $item)
-                        <tr>
-                            <td>{{ $loop->iteration }}</td>
-                            <td>{{ $item->category_name ?: '-' }}</td>
-                            <td>{{ $item->uacs_code ?: '-' }}</td>
-                            <td>{{ $item->item_name ?: $item->description }}</td>
-                            <td>{{ $item->specifications ?: '-' }}</td>
-                            <td>{{ $item->quantity_q1 }}</td>
-                            <td>{{ $item->quantity_q2 }}</td>
-                            <td>{{ $item->quantity_q3 }}</td>
-                            <td>{{ $item->quantity_q4 }}</td>
-                            <td>{{ $item->quantity }}</td>
-                            <td>{{ $item->unit ?: '-' }}</td>
-                            <td>{{ number_format((float) $item->unit_cost, 2) }}</td>
-                            <td>{{ number_format((float) $item->estimated_budget, 2) }}</td>
-                            <td>{{ $item->mode_of_procurement ?: '-' }}</td>
-                        </tr>
+                    <tr>
+                        <td>{{ $loop->iteration }}</td>
+                        <td>{{ $item->category_name ?: '-' }}</td>
+                        <td>{{ $item->uacs_code ?: '-' }}</td>
+                        <td>{{ $item->item_name ?: $item->description }}</td>
+                        <td>{{ $item->specifications ?: '-' }}</td>
+                        <td>{{ $item->quantity_q1 }}</td>
+                        <td>{{ $item->quantity_q2 }}</td>
+                        <td>{{ $item->quantity_q3 }}</td>
+                        <td>{{ $item->quantity_q4 }}</td>
+                        <td>{{ $item->quantity }}</td>
+                        <td>{{ $item->unit ?: '-' }}</td>
+                        <td>{{ number_format((float) $item->unit_cost, 2) }}</td>
+                        <td>{{ number_format((float) $item->estimated_budget, 2) }}</td>
+                        <td>{{ $item->mode_of_procurement ?: '-' }}</td>
+                    </tr>
                     @empty
-                        <tr>
-                            <td colspan="14" style="text-align:center;">This PPMP does not have any item rows yet.</td>
-                        </tr>
+                    <tr>
+                        <td colspan="14" style="text-align:center;">This PPMP does not have any item rows yet.</td>
+                    </tr>
                     @endforelse
                 </tbody>
             </table>

@@ -12,11 +12,51 @@
         <a href="{{ route('unit.pr.create') }}" class="btn btn-primary">Create Request</a>
     </div>
 
-    <div class="panel-card">
-        <div class="inline-actions" style="justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h2 style="margin:0;">Request List</h2>
-            <span class="muted-text">{{ $purchaseRequests->count() }} record(s)</span>
+    <div class="panel-card panel-card--table">
+        <div class="panel-header">
+            <div class="inline-actions">
+                <h2>Request List</h2>
+                <span class="muted-text">{{ $purchaseRequests->count() }} record(s)</span>
+            </div>
         </div>
+
+        <form method="GET" action="{{ route('unit.pr.index') }}" class="filter-bar">
+            <div class="filter-field">
+                <label for="search">Search</label>
+                <input type="text" id="search" name="search" placeholder="Purpose, status, fund source …" value="{{ request('search') }}">
+            </div>
+            <div class="filter-field">
+                <label for="status">Status</label>
+                <select id="status" name="status">
+                    <option value="">All statuses</option>
+                    @foreach(['Draft', 'Submitted', 'Approved', 'Confirmed', 'Completed', 'On-Going', 'Disapproved', 'Canceled'] as $s)
+                        <option value="{{ $s }}" {{ request('status') === $s ? 'selected' : '' }}>{{ $s }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="filter-field">
+                <label for="category_id">Category</label>
+                <select id="category_id" name="category_id">
+                    <option value="">All categories</option>
+                    @foreach($categories as $cat)
+                        <option value="{{ $cat->id }}" {{ (string) request('category_id') === (string) $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="filter-field">
+                <label for="fund_source_id">Fund Source</label>
+                <select id="fund_source_id" name="fund_source_id">
+                    <option value="">All fund sources</option>
+                    @foreach($fundSources as $fs)
+                        <option value="{{ $fs->id }}" {{ (string) request('fund_source_id') === (string) $fs->id ? 'selected' : '' }}>{{ $fs->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a href="{{ route('unit.pr.index') }}" class="btn btn-secondary">Clear</a>
+            </div>
+        </form>
 
         <div class="table-responsive">
             <table>
@@ -43,6 +83,8 @@
                                 'Confirmed' => 'status-badge status-confirmed',
                                 'Completed' => 'status-badge status-completed',
                                 'Disapproved' => 'status-badge status-disapproved',
+                                'Canceled' => 'status-badge status-disapproved',
+                                'On-Going' => 'status-badge status-confirmed',
                                 default => 'status-badge status-draft',
                             };
                         @endphp
@@ -66,7 +108,6 @@
                             <td>
                                 <div class="inline-actions">
                                     <a href="{{ route('unit.pr.show', $purchaseRequest->id) }}" class="btn btn-primary">View</a>
-                                    <a href="{{ route('unit.pr.print', $purchaseRequest->id) }}" target="_blank" rel="noopener" class="btn btn-edit">Print</a>
                                     @if(in_array($purchaseRequest->status, ['Draft', 'Disapproved'], true))
                                         <a href="{{ route('unit.pr.edit', $purchaseRequest->id) }}" class="btn btn-edit">Edit</a>
                                     @endif
@@ -81,7 +122,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" style="text-align:center;">No purchase requests found.</td>
+                            <td colspan="10" style="text-align:center;">{{ request()->hasAny(['search','status','category_id','fund_source_id']) ? 'No requests matched the selected filters.' : 'No purchase requests found.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>

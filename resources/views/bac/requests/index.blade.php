@@ -38,7 +38,10 @@
                                 'Approved' => 'status-badge status-approved',
                                 'Confirmed' => 'status-badge status-confirmed',
                                 'Completed' => 'status-badge status-completed',
+                                'Awarded' => 'status-badge status-awarded',
                                 'Disapproved' => 'status-badge status-disapproved',
+                                'Canceled' => 'status-badge status-disapproved',
+                                'On-Going' => 'status-badge status-confirmed',
                                 default => 'status-badge status-submitted',
                             };
                         @endphp
@@ -59,10 +62,7 @@
                                 @endif
                             </td>
                             <td>
-                                <div class="inline-actions">
-                                    <a href="{{ route('bac.pr.show', $purchaseRequest->id) }}" class="btn btn-primary">View</a>
-                                    <a href="{{ route('bac.pr.print', $purchaseRequest->id) }}" target="_blank" rel="noopener" class="btn btn-edit">Print</a>
-                                </div>
+                                <a href="{{ route('bac.pr.show', $purchaseRequest->id) }}" class="btn btn-primary">View</a>
                             </td>
                         </tr>
                     @empty

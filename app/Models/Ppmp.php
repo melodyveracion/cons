@@ -2,15 +2,21 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExposesPrimaryKeyAsId;
 use Illuminate\Database\Eloquent\Model;
 
 class Ppmp extends Model
 {
+    use ExposesPrimaryKeyAsId;
+
+    protected $primaryKey = 'ppmp_id';
+
     protected $fillable = [
         'user_id',
         'department_unit_id',
         'fund_source_id',
         'fiscal_year',
+        'ppmp_no',
         'status',
         'submitted_at',
         'review_remarks',

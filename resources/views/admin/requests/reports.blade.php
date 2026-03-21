@@ -28,6 +28,8 @@
                                 'Confirmed' => 'status-badge status-confirmed',
                                 'Completed' => 'status-badge status-completed',
                                 'Disapproved' => 'status-badge status-disapproved',
+                                'Canceled' => 'status-badge status-disapproved',
+                                'On-Going' => 'status-badge status-confirmed',
                                 default => 'status-badge status-draft',
                             };
                         @endphp
@@ -93,6 +95,8 @@
                                 'Confirmed' => 'status-badge status-confirmed',
                                 'Completed' => 'status-badge status-completed',
                                 'Disapproved' => 'status-badge status-disapproved',
+                                'Canceled' => 'status-badge status-disapproved',
+                                'On-Going' => 'status-badge status-confirmed',
                                 default => 'status-badge status-draft',
                             };
                         @endphp

@@ -12,6 +12,18 @@ class User extends Authenticatable
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
+    protected $primaryKey = 'user_id';
+
+    /**
+     * Expose the numeric PK as `id` for blades and legacy code (column is `user_id`).
+     */
+    public function getIdAttribute(): ?int
+    {
+        $key = $this->getAttributeFromArray($this->primaryKey);
+
+        return $key !== null ? (int) $key : null;
+    }
+
     /**
      * The attributes that are mass assignable.
      *

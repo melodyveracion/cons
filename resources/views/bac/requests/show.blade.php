@@ -9,13 +9,15 @@
         'Confirmed' => 'status-badge status-confirmed',
         'Completed' => 'status-badge status-completed',
         'Disapproved' => 'status-badge status-disapproved',
+        'Canceled' => 'status-badge status-disapproved',
+        'On-Going' => 'status-badge status-confirmed',
         default => 'status-badge status-submitted',
     };
 @endphp
 <div class="page-header">
     <div>
         <h1>Purchase Request #{{ $purchaseRequest->id }}</h1>
-        <p>Review the request header and upload the corresponding award or failure notice.</p>
+        <p>Review the request header and upload the corresponding BAC notice (Awarded, Canceled, Failed, or On-going).</p>
     </div>
     <div class="inline-actions">
         <a href="{{ route('bac.pr.print', $purchaseRequest->id) }}" target="_blank" rel="noopener" class="btn btn-edit">Print PR</a>
@@ -109,56 +111,5 @@
     </table>
 </div>
 
-<div class="page-card">
-    <h2>Upload Notice</h2>
-    @if($purchaseRequest->status === 'Approved')
-        <div class="alert-info">
-            This request is already approved by admin, but it is not yet available for BAC notice upload. The unit must confirm it first so the request can move to BAC processing.
-        </div>
-    @else
-        <form action="{{ route('bac.pr.uploadNotice', $purchaseRequest->id) }}" method="POST" enctype="multipart/form-data" data-confirm="Upload this BAC notice?">
-            @csrf
-
-            <label>Notice Type</label>
-            <select name="notice_type" required>
-                <option value="">Select Notice Type</option>
-                <option value="award">Award Notice</option>
-                <option value="failure">Failure Notice</option>
-            </select>
-
-            <label>Notice File</label>
-            <input type="file" name="notice_file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" required>
-
-            <div class="action-row">
-                <button type="submit" class="btn-create">Upload Notice</button>
-            </div>
-        </form>
-    @endif
-</div>
-
-<div class="page-card">
-    <h2>Existing Notice Files</h2>
-    <table>
-        <tr>
-            <th width="220">Award Notice</th>
-            <td>
-                @if($purchaseRequest->award_notice_path)
-                    <a href="{{ asset('storage/' . $purchaseRequest->award_notice_path) }}" target="_blank">Open Award Notice</a>
-                @else
-                    Not uploaded
-                @endif
-            </td>
-        </tr>
-        <tr>
-            <th>Failure Notice</th>
-            <td>
-                @if($purchaseRequest->failure_notice_path)
-                    <a href="{{ asset('storage/' . $purchaseRequest->failure_notice_path) }}" target="_blank">Open Failure Notice</a>
-                @else
-                    Not uploaded
-                @endif
-            </td>
-        </tr>
-    </table>
-</div>
+@include('partials.bac-notice-section', ['purchaseRequest' => $purchaseRequest])
 @endsection

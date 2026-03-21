@@ -15,14 +15,13 @@
 
 <div class="page-shell dashboard-shell">
     <section class="page-card dashboard-hero">
-        <span class="eyebrow">BAC Operations</span>
         <h1>BAC Dashboard</h1>
         <p class="page-subtitle">
-            Review purchase requests, manage procurement processing, and monitor delivery and inventory movement from one operational workspace.
+            Process confirmed purchase requests, manage consolidation, and track procurement activity.
         </p>
     </section>
 
-    <div class="stat-grid dashboard-kpi-grid">
+    <div class="stat-grid stat-grid--single-row dashboard-kpi-grid cards--compact">
         <div class="stat-card">
             <h3>Total Requests</h3>
             <div class="value">{{ $totalRequests }}</div>
@@ -63,9 +62,9 @@
     <section class="page-card">
         <div class="section-heading">
             <div>
-                <h2>BAC Shortcuts</h2>
+                <h2>Quick Access</h2>
                 <p>
-                    Open the most-used processing screens for request review, procurement handling, and account monitoring.
+                    Process requests, manage consolidation, and access account settings.
                 </p>
             </div>
         </div>
@@ -76,33 +75,13 @@
                 <span class="quick-link-text">Review request details and upload BAC notices after unit confirmation.</span>
             </a>
 
-            <a href="{{ route('bac.consolidation.index') }}" class="quick-link">
-                <span class="quick-link-title">Consolidation</span>
-                <span class="quick-link-text">Group confirmed request items into consolidated procurement lines for processing.</span>
-            </a>
-
-            <a href="{{ route('bac.biddings.index') }}" class="quick-link">
-                <span class="quick-link-title">Biddings</span>
-                <span class="quick-link-text">Record supplier bids and document awarded supplier selections.</span>
-            </a>
-
-            <a href="{{ route('bac.deliveries.index') }}" class="quick-link">
-                <span class="quick-link-title">Deliveries</span>
-                <span class="quick-link-text">Register delivery records and move awarded items into received status.</span>
-            </a>
-
-            <a href="{{ route('bac.inventory.index') }}" class="quick-link">
-                <span class="quick-link-title">Inventory</span>
-                <span class="quick-link-text">Track received inventory entries generated from recorded deliveries.</span>
-            </a>
-
             <a href="{{ route('bac.notifications') }}" class="quick-link">
                 <span class="quick-link-title">Notifications</span>
                 <span class="quick-link-text">Read updates related to requests, notices, and procurement movement.</span>
             </a>
 
             <a href="{{ route('bac.profile') }}" class="quick-link">
-                <span class="quick-link-title">My Account</span>
+                <span class="quick-link-title">Account Management</span>
                 <span class="quick-link-text">View your BAC account details and maintain your personal access settings.</span>
             </a>
         </div>

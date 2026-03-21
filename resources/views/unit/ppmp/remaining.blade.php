@@ -10,23 +10,48 @@
     </div>
 </div>
 
-<div class="page-card">
-    <form method="GET" action="{{ route('unit.ppmp.remaining') }}" style="margin-bottom:18px;">
-        <label for="ppmp_id">Filter by Approved PPMP</label>
-        <div class="action-row" style="margin-top:0;">
+<div class="panel-card panel-card--table">
+    <form method="GET" action="{{ route('unit.ppmp.remaining') }}" class="filter-bar">
+        <div class="filter-field">
+            <label for="search">Search</label>
+            <input type="text" id="search" name="search" placeholder="Fiscal year, fund source, category, item …" value="{{ request('search') }}">
+        </div>
+        <div class="filter-field">
+            <label for="category_id">Category</label>
+            <select id="category_id" name="category_id">
+                <option value="">All categories</option>
+                @foreach($categories as $cat)
+                    <option value="{{ $cat->id }}" {{ (string) request('category_id') === (string) $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="fund_source_id">Fund Source</label>
+            <select id="fund_source_id" name="fund_source_id">
+                <option value="">All fund sources</option>
+                @foreach($fundSources as $fs)
+                    <option value="{{ $fs->id }}" {{ (string) request('fund_source_id') === (string) $fs->id ? 'selected' : '' }}>{{ $fs->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="ppmp_id">PPMP</label>
             <select id="ppmp_id" name="ppmp_id">
-                <option value="">All Approved PPMP</option>
+                <option value="">All approved PPMP</option>
                 @foreach($approvedPpmps as $ppmp)
                     <option value="{{ $ppmp->id }}" {{ (string) $selectedPpmpId === (string) $ppmp->id ? 'selected' : '' }}>
-                        PPMP #{{ $ppmp->id }} | FY {{ $ppmp->fiscal_year ?: '-' }}
+                        {{ $ppmp->ppmp_no ?: ('Draft Ref #' . $ppmp->id) }} | FY {{ $ppmp->fiscal_year ?: '-' }}
                     </option>
                 @endforeach
             </select>
-            <button type="submit" class="btn btn-primary">Apply Filter</button>
-            <a href="{{ route('unit.ppmp.remaining') }}" class="btn btn-primary">Reset</a>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">Apply</button>
+            <a href="{{ route('unit.ppmp.remaining') }}" class="btn btn-secondary">Clear</a>
         </div>
     </form>
 
+    <div class="table-responsive">
     <table>
         <thead>
             <tr>
@@ -47,7 +72,7 @@
         <tbody>
             @forelse($items as $item)
                 <tr>
-                    <td>#{{ $item->ppmp_reference }}</td>
+                    <td>{{ $item->ppmp_no ?: ('Draft Ref #' . $item->ppmp_reference) }}</td>
                     <td>{{ $item->fiscal_year ?: '-' }}</td>
                     <td>{{ $item->category_name ?: '-' }}</td>
                     <td>{{ $item->item_name ?: $item->description }}</td>
@@ -62,10 +87,11 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="12" style="text-align:center;">No approved PPMP items found.</td>
+                    <td colspan="12" style="text-align:center;">{{ request()->hasAny(['search','category_id','fund_source_id','ppmp_id']) ? 'No items matched the selected filters.' : 'No approved PPMP items found.' }}</td>
                 </tr>
             @endforelse
         </tbody>
     </table>
+    </div>
 </div>
 @endsection

@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExposesPrimaryKeyAsId;
 use Illuminate\Database\Eloquent\Model;
 
 class Bidding extends Model
 {
+    use ExposesPrimaryKeyAsId;
+
+    protected $primaryKey = 'bidding_id';
+
     protected $fillable = [
         'consolidated_item_id',
         'supplier_name',

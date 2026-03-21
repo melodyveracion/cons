@@ -1,7 +1,7 @@
 @extends('admin.layout')
 
 @section('content')
-<div class="page-shell">
+<div class="page-shell validate-ppmp-page">
     <div>
         <h1 class="page-title">Validate PPMP</h1>
         <p class="page-subtitle">
@@ -32,45 +32,38 @@
         </div>
     </div>
 
-    <div class="panel-card">
-        <h2 style="margin-top:0;">Filters</h2>
-        <form method="GET" action="{{ route('admin.ppmp.validate') }}" class="filter-grid">
-            <div>
+    <div class="panel-card panel-card--table">
+        <div class="panel-header">
+            <div class="inline-actions">
+                <h2>PPMP Review Queue</h2>
+                <span class="muted-text">{{ $ppmps->count() }}record(s)</span>
+            </div>
+        </div>
+
+        <form method="GET" action="{{ route('admin.ppmp.validate') }}" class="filter-bar">
+            <div class="filter-field">
                 <label for="status">Status</label>
                 <select id="status" name="status">
-                    <option value="">All Statuses</option>
+                    <option value="">All statuses</option>
                     @foreach(['Draft', 'Submitted', 'Approved'] as $status)
-                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>
-                            {{ $status }}
-                        </option>
+                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>{{ $status }}</option>
                     @endforeach
                 </select>
             </div>
-
-            <div>
-                <label for="department_unit_id">Department / Unit</label>
+            <div class="filter-field">
+                <label for="department_unit_id">Unit</label>
                 <select id="department_unit_id" name="department_unit_id">
-                    <option value="">All Units</option>
+                    <option value="">All units</option>
                     @foreach($departments as $department)
-                        <option value="{{ $department->id }}" {{ (string) request('department_unit_id') === (string) $department->id ? 'selected' : '' }}>
-                            {{ $department->name }}
-                        </option>
+                        <option value="{{ $department->id }}" {{ (string) request('department_unit_id') === (string) $department->id ? 'selected' : '' }}>{{ $department->name }}</option>
                     @endforeach
                 </select>
             </div>
-
-            <div class="inline-actions">
-                <button type="submit" class="btn-primary">Apply Filter</button>
-                <a href="{{ route('admin.ppmp.validate') }}" class="btn-edit">Reset</a>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a href="{{ route('admin.ppmp.validate') }}" class="btn btn-secondary">Clear</a>
             </div>
         </form>
-    </div>
-
-    <div class="panel-card">
-        <div class="inline-actions" style="justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h2 style="margin:0;">PPMP Review Queue</h2>
-            <span class="muted-text">{{ $ppmps->count() }} record(s)</span>
-        </div>
 
         <div class="table-responsive">
             <table>
@@ -82,67 +75,54 @@
                         <th>Items / Budget</th>
                         <th>Status</th>
                         <th>Review Remarks</th>
-                        <th width="320">Actions</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($ppmps as $ppmp)
-                        @php
-                            $statusClass = match ($ppmp->status) {
-                                'Approved' => 'status-badge status-approved',
-                                'Submitted' => 'status-badge status-submitted',
-                                default => 'status-badge status-draft',
-                            };
-                        @endphp
-                        <tr>
-                            <td class="stacked-meta">
-                                <strong>#{{ $ppmp->id }}</strong><br>
-                                <small>Fiscal Year: {{ $ppmp->fiscal_year ?: '-' }}</small><br>
-                                <small>Created: {{ \Illuminate\Support\Carbon::parse($ppmp->created_at)->format('M d, Y h:i A') }}</small>
-                            </td>
-                            <td class="stacked-meta">
-                                <strong>{{ $ppmp->user_name ?? 'Unknown User' }}</strong><br>
-                                <small>{{ $ppmp->user_email ?? 'No email' }}</small>
-                            </td>
-                            <td class="stacked-meta">
-                                <strong>{{ $ppmp->department_name ?? 'Unassigned' }}</strong><br>
-                                <small>{{ $ppmp->fund_source_name ?? 'Unassigned' }}</small>
-                            </td>
-                            <td class="stacked-meta">
-                                <strong>{{ $ppmp->items_count }} item(s)</strong><br>
-                                <small>Total Budget: {{ number_format((float) $ppmp->total_estimated_budget, 2) }}</small>
-                            </td>
-                            <td>
-                                <span class="{{ $statusClass }}">{{ $ppmp->status }}</span>
-                            </td>
-                            <td>{{ $ppmp->review_remarks ?: 'No remarks yet.' }}</td>
-                            <td>
-                                <div class="action-stack">
+                    @php
+                    $statusClass = match ($ppmp->status) {
+                    'Approved' => 'status-badge status-approved',
+                    'Submitted' => 'status-badge status-submitted',
+                    default => 'status-badge status-draft',
+                    };
+                    @endphp
+                    <tr>
+                        <td class="stacked-meta stacked-meta--compact">
+                            <strong>{{ $ppmp->ppmp_no ?: ('Draft Ref #' . $ppmp->id) }}</strong>
+                            <small>FY {{ $ppmp->fiscal_year ?: '-' }} · {{ \Illuminate\Support\Carbon::parse($ppmp->created_at)->format('M d, Y') }}</small>
+                        </td>
+                        <td class="stacked-meta stacked-meta--compact">
+                            <strong>{{ $ppmp->user_name ?? 'Unknown User' }}</strong>
+                            <small>{{ $ppmp->user_email ?? 'No email' }}</small>
+                        </td>
+                        <td class="stacked-meta stacked-meta--compact">
+                            <strong>{{ $ppmp->department_name ?? 'Unassigned' }}</strong>
+                            <small>{{ $ppmp->fund_source_name ?? 'Unassigned' }}</small>
+                        </td>
+                        <td class="stacked-meta stacked-meta--compact">
+                            <strong>{{ $ppmp->items_count }} item(s)</strong>
+                            <small>{{ number_format((float) $ppmp->total_estimated_budget, 2) }}</small>
+                        </td>
+                        <td>
+                            <span class="{{ $statusClass }}">{{ $ppmp->status }}</span>
+                        </td>
+                        <td>{{ $ppmp->review_remarks ?: 'No remarks yet.' }}</td>
+                        <td>
+                            <div class="action-cell">
+                                <div class="action-cell__row">
                                     <a href="{{ route('admin.ppmp.show', $ppmp->id) }}" class="btn-edit">View Details</a>
-
                                     @if($ppmp->status === 'Submitted')
-                                        <form action="{{ route('admin.ppmp.approve', $ppmp->id) }}" method="POST" data-confirm="Approve this PPMP?">
-                                            @csrf
-                                            <button type="submit" class="btn-primary">Approve PPMP</button>
-                                        </form>
-
-                                        <form action="{{ route('admin.ppmp.disapprove', $ppmp->id) }}" method="POST" data-confirm="Return this PPMP to draft?">
-                                            @csrf
-                                            <textarea name="reason" rows="2" placeholder="State the corrections the unit must fix" required></textarea>
-                                            <button type="submit" class="btn-danger">Return to Draft</button>
-                                        </form>
-                                    @elseif($ppmp->status === 'Approved')
-                                        <span class="muted-text">This PPMP is already approved.</span>
-                                    @else
-                                        <span class="muted-text">Waiting for the unit to submit a complete PPMP.</span>
+                                        <a href="{{ route('admin.ppmp.review', $ppmp->id) }}" class="btn-primary">Approve/Return</a>
                                     @endif
                                 </div>
-                            </td>
-                        </tr>
+                            </div>
+                        </td>
+                    </tr>
                     @empty
-                        <tr>
-                            <td colspan="7" style="text-align:center;">No PPMP records matched the selected filters.</td>
-                        </tr>
+                    <tr>
+                        <td colspan="7" style="text-align:center;">No PPMP records matched the selected filters.</td>
+                    </tr>
                     @endforelse
                 </tbody>
             </table>

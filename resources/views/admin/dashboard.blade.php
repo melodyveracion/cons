@@ -12,14 +12,13 @@
 
 <div class="page-shell dashboard-shell">
     <section class="page-card dashboard-hero">
-        <span class="eyebrow">Administration</span>
         <h1 class="page-title">Admin Dashboard</h1>
         <p class="page-subtitle">
-            Monitor procurement activity across units, review submissions efficiently, and keep institutional records moving through the approval process.
+            Monitor PPMP and purchase request activity across colleges and units. Review submissions and keep the institutional workflow moving.
         </p>
     </section>
 
-    <div class="cards dashboard-kpi-grid">
+    <div class="cards dashboard-kpi-grid cards--compact">
         <div class="card">
             <h3>Total PPMP</h3>
             <p>{{ $totalPpmp }}</p>
@@ -48,9 +47,9 @@
     <section class="page-card">
         <div class="section-heading">
             <div>
-                <h2>Administrative Shortcuts</h2>
+                <h2>Quick Access</h2>
                 <p>
-                    Open the most-used review, reporting, and governance screens without leaving the dashboard.
+                    Review PPMP and purchase requests, manage reports, and maintain user accounts.
                 </p>
             </div>
         </div>

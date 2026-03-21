@@ -22,14 +22,14 @@ class ProcurementFlowController extends Controller
         $eligibleItems = $this->eligibleRequestItems()->get();
 
         $consolidatedItems = ConsolidatedItem::query()
-            ->leftJoin('categories', 'consolidated_items.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'consolidated_items.category_id', '=', 'categories.category_id')
             ->select(
                 'consolidated_items.*',
                 'categories.name as category_name',
-                DB::raw('(select count(*) from consolidated_item_sources where consolidated_item_sources.consolidated_item_id = consolidated_items.id) as sources_count'),
-                DB::raw('(select count(*) from biddings where biddings.consolidated_item_id = consolidated_items.id) as bids_count')
+                DB::raw('(select count(*) from consolidated_item_sources where consolidated_item_sources.consolidated_item_id = consolidated_items.consol_item_id) as sources_count'),
+                DB::raw('(select count(*) from biddings where biddings.consolidated_item_id = consolidated_items.consol_item_id) as bids_count')
             )
-            ->orderByDesc('consolidated_items.id')
+            ->orderByDesc('consolidated_items.consol_item_id')
             ->get();
 
         return view('bac.consolidation.index', compact('eligibleItems', 'consolidatedItems'));
@@ -89,15 +89,15 @@ class ProcurementFlowController extends Controller
     public function biddingIndex()
     {
         $consolidatedItems = ConsolidatedItem::query()
-            ->leftJoin('categories', 'consolidated_items.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'consolidated_items.category_id', '=', 'categories.category_id')
             ->select('consolidated_items.*', 'categories.name as category_name')
-            ->orderByDesc('consolidated_items.id')
+            ->orderByDesc('consolidated_items.consol_item_id')
             ->get();
 
         $biddings = Bidding::query()
-            ->leftJoin('consolidated_items', 'biddings.consolidated_item_id', '=', 'consolidated_items.id')
+            ->leftJoin('consolidated_items', 'biddings.consolidated_item_id', '=', 'consolidated_items.consol_item_id')
             ->select('biddings.*', 'consolidated_items.item_name')
-            ->orderByDesc('biddings.id')
+            ->orderByDesc('biddings.bidding_id')
             ->get();
 
         return view('bac.biddings.index', compact('consolidatedItems', 'biddings'));
@@ -106,7 +106,7 @@ class ProcurementFlowController extends Controller
     public function storeBid(Request $request)
     {
         $request->validate([
-            'consolidated_item_id' => 'required|integer|exists:consolidated_items,id',
+            'consolidated_item_id' => 'required|integer|exists:consolidated_items,consol_item_id',
             'supplier_name' => 'required|string|max:255',
             'bid_amount' => 'required|numeric|min:0',
             'remarks' => 'nullable|string|max:1000',
@@ -180,7 +180,7 @@ class ProcurementFlowController extends Controller
             }
 
             Bidding::where('consolidated_item_id', $winningBid->consolidated_item_id)
-                ->where('id', '!=', $winningBid->id)
+                ->where('bidding_id', '!=', $winningBid->id)
                 ->update(['status' => 'Lost']);
 
             $winningBid->update([
@@ -197,14 +197,14 @@ class ProcurementFlowController extends Controller
     public function deliveriesIndex()
     {
         $deliveries = Delivery::query()
-            ->leftJoin('consolidated_items', 'deliveries.consolidated_item_id', '=', 'consolidated_items.id')
-            ->leftJoin('purchase_requests', 'deliveries.purchase_request_id', '=', 'purchase_requests.id')
+            ->leftJoin('consolidated_items', 'deliveries.consolidated_item_id', '=', 'consolidated_items.consol_item_id')
+            ->leftJoin('purchase_requests', 'deliveries.purchase_request_id', '=', 'purchase_requests.pr_id')
             ->select(
                 'deliveries.*',
                 'consolidated_items.item_name',
-                'purchase_requests.id as request_reference'
+                'purchase_requests.pr_id as request_reference'
             )
-            ->orderByDesc('deliveries.id')
+            ->orderByDesc('deliveries.delivery_id')
             ->get();
 
         $awardedItems = ConsolidatedItem::query()
@@ -214,7 +214,7 @@ class ProcurementFlowController extends Controller
 
         $approvedRequests = PurchaseRequest::query()
             ->whereIn('status', ['Confirmed', 'Completed'])
-            ->orderByDesc('id')
+            ->orderByDesc('pr_id')
             ->get();
 
         return view('bac.deliveries.index', compact('deliveries', 'awardedItems', 'approvedRequests'));
@@ -223,8 +223,8 @@ class ProcurementFlowController extends Controller
     public function inventoryIndex()
     {
         $inventoryItems = Inventory::query()
-            ->leftJoin('categories', 'inventories.category_id', '=', 'categories.id')
-            ->leftJoin('deliveries', 'inventories.last_delivery_id', '=', 'deliveries.id')
+            ->leftJoin('categories', 'inventories.category_id', '=', 'categories.category_id')
+            ->leftJoin('deliveries', 'inventories.last_delivery_id', '=', 'deliveries.delivery_id')
             ->select(
                 'inventories.*',
                 'categories.name as category_name',
@@ -239,8 +239,8 @@ class ProcurementFlowController extends Controller
     public function storeDelivery(Request $request)
     {
         $request->validate([
-            'consolidated_item_id' => 'required|integer|exists:consolidated_items,id',
-            'purchase_request_id' => 'nullable|integer|exists:purchase_requests,id',
+            'consolidated_item_id' => 'required|integer|exists:consolidated_items,consol_item_id',
+            'purchase_request_id' => 'nullable|integer|exists:purchase_requests,pr_id',
             'supplier_name' => 'required|string|max:255',
             'delivery_date' => 'required|date',
             'received_by' => 'required|string|max:255',
@@ -383,17 +383,17 @@ class ProcurementFlowController extends Controller
     private function eligibleRequestItems()
     {
         return PurchaseRequestItem::query()
-            ->join('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.id')
-            ->leftJoin('categories', 'purchase_request_items.category_id', '=', 'categories.id')
-            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('consolidated_item_sources', 'purchase_request_items.id', '=', 'consolidated_item_sources.purchase_request_item_id')
+            ->join('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.pr_id')
+            ->leftJoin('categories', 'purchase_request_items.category_id', '=', 'categories.category_id')
+            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('consolidated_item_sources', 'purchase_request_items.pr_item_id', '=', 'consolidated_item_sources.purchase_request_item_id')
             ->where('purchase_requests.status', 'Confirmed')
-            ->whereNull('consolidated_item_sources.id')
+            ->whereNull('consolidated_item_sources.consol_item_src_id')
             ->select(
                 'purchase_request_items.*',
                 'categories.name as category_name',
                 'department_units.name as department_name'
             )
-            ->orderBy('purchase_request_items.id');
+            ->orderBy('purchase_request_items.pr_item_id');
     }
 }

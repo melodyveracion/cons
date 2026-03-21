@@ -2,46 +2,165 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Category;
 use App\Models\Notification;
 use App\Models\Ppmp;
 use App\Models\PpmpItem;
 use App\Models\PurchaseRequest;
 use App\Models\PurchaseRequestItem;
+use App\Support\UnitFundDepartmentResolver;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class UnitController extends Controller
 {
-    public function index()
+    public function dashboard()
     {
-        $purchaseRequests = $this->purchaseRequestQuery()
-            ->where('purchase_requests.user_id', Auth::id())
-            ->orderByDesc('purchase_requests.id')
-            ->get();
+        $user = Auth::user();
+        $fundSources = $this->accessibleFundSources($user);
+        $activeFundSource = $this->activeFundSource($fundSources);
+        $activeFundSourceId = $activeFundSource ? (int) $activeFundSource->id : null;
 
-        return view('unit.purchase_requests.index', compact('purchaseRequests'));
+        $ppmpCountQuery = DB::table('ppmps')->where('user_id', $user->id);
+        $purchaseRequestCountQuery = DB::table('purchase_requests')->where('user_id', $user->id);
+        $notificationCountQuery = DB::table('notifications')->where('user_id', $user->id);
+
+        if ($activeFundSourceId) {
+            $ppmpCountQuery->where('fund_source_id', $activeFundSourceId);
+            $purchaseRequestCountQuery->where('fund_source_id', $activeFundSourceId);
+        }
+
+        $totalPpmpBudgetQuery = DB::table('ppmp_items')
+            ->join('ppmps', 'ppmp_items.ppmp_id', '=', 'ppmps.ppmp_id')
+            ->where('ppmps.user_id', $user->id)
+            ->where('ppmps.status', 'Approved');
+
+        $confirmedPrBudgetQuery = DB::table('purchase_request_items')
+            ->join('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.pr_id')
+            ->where('purchase_requests.user_id', $user->id)
+            ->whereIn('purchase_requests.status', ['Confirmed', 'Completed', 'On-Going']);
+
+        if ($activeFundSourceId) {
+            $totalPpmpBudgetQuery->where('ppmps.fund_source_id', $activeFundSourceId);
+            $confirmedPrBudgetQuery->where('purchase_requests.fund_source_id', $activeFundSourceId);
+        }
+
+        $totalPpmpBudget = (float) $totalPpmpBudgetQuery->sum('ppmp_items.estimated_budget');
+        $confirmedPrBudget = (float) $confirmedPrBudgetQuery->sum('purchase_request_items.estimated_budget');
+
+        return view('unit.dashboard', [
+            'user' => $user,
+            'departmentName' => $this->departmentName($user->department_unit_id),
+            'fundSources' => $fundSources,
+            'activeFundSourceId' => $activeFundSourceId,
+            'activeFundSourceName' => $activeFundSource?->name,
+            'currentFundSourceScope' => $this->currentFundSourceScope($fundSources),
+            'ppmpCount' => (clone $ppmpCountQuery)->count(),
+            'prCount' => (clone $purchaseRequestCountQuery)->count(),
+            'pendingPrCount' => (clone $purchaseRequestCountQuery)->where('status', 'Submitted')->count(),
+            'approvedPrCount' => (clone $purchaseRequestCountQuery)->where('status', 'Approved')->count(),
+            'unreadNotifications' => $notificationCountQuery->where('is_read', false)->count(),
+            'totalPpmpBudget' => $totalPpmpBudget,
+            'confirmedPrBudget' => $confirmedPrBudget,
+            'remainingPpmpBalance' => max(0, $totalPpmpBudget - $confirmedPrBudget),
+        ]);
+    }
+
+    public function setActiveFundSource(Request $request)
+    {
+        $fundSources = $this->accessibleFundSources();
+
+        if ($request->filled('fund_source_id')) {
+            $fundSource = $fundSources->first(
+                fn ($item) => (int) $item->id === (int) $request->input('fund_source_id')
+            );
+
+            if (!$fundSource) {
+                return back()->withErrors([
+                    'fund_source_id' => 'Select a valid fund source for your unit.',
+                ]);
+            }
+
+            $request->session()->put('unit_active_fund_source_id', (int) $fundSource->id);
+
+            return back();
+        }
+
+        $request->session()->forget('unit_active_fund_source_id');
+
+        return back();
+    }
+
+    public function index(Request $request)
+    {
+        $fundSources = $this->accessibleFundSources();
+        $categories = $this->categories();
+        $activeFundSourceId = $this->activeFundSourceId($fundSources);
+
+        $query = $this->purchaseRequestQuery(false)
+            ->where('purchase_requests.user_id', Auth::id())
+            ->orderByDesc('purchase_requests.pr_id');
+
+        if ($request->has('fund_source_id')) {
+            if ($request->filled('fund_source_id')) {
+                $fsId = (int) $request->fund_source_id;
+                if ($fundSources->contains('id', $fsId)) {
+                    $query->where('purchase_requests.fund_source_id', $fsId);
+                }
+            }
+        } elseif ($activeFundSourceId) {
+            $query->where('purchase_requests.fund_source_id', $activeFundSourceId);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('purchase_requests.status', $request->status);
+        }
+
+        if ($request->filled('category_id')) {
+            $query->whereExists(function ($q) use ($request) {
+                $q->select(DB::raw(1))
+                    ->from('purchase_request_items')
+                    ->whereColumn('purchase_request_items.purchase_request_id', 'purchase_requests.pr_id')
+                    ->where('purchase_request_items.category_id', (int) $request->category_id);
+            });
+        }
+
+        if ($request->filled('search')) {
+            $term = '%' . trim($request->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('purchase_requests.purpose', 'like', $term)
+                    ->orWhere('purchase_requests.status', 'like', $term)
+                    ->orWhere('department_units.name', 'like', $term)
+                    ->orWhere('fund_sources.name', 'like', $term);
+            });
+        }
+
+        $purchaseRequests = $query->get();
+
+        return view('unit.purchase_requests.index', compact('purchaseRequests', 'fundSources', 'categories'));
     }
 
     public function create(Request $request)
     {
-        $approvedPpmps = Ppmp::query()
-            ->where('user_id', Auth::id())
-            ->where('status', 'Approved')
-            ->orderByDesc('fiscal_year')
-            ->orderByDesc('id')
-            ->get();
+        $fundSources = $this->accessibleFundSources();
+        $approvedPpmps = $this->approvedPpmpsQuery(true)->get();
 
         $selectedPpmpId = (int) ($request->input('ppmp_id') ?: ($approvedPpmps->first()->id ?? 0));
         $selectedPpmp = $approvedPpmps->firstWhere('id', $selectedPpmpId);
 
         return view('unit.purchase_requests.create', [
             'departmentName' => $this->departmentName(Auth::user()->department_unit_id),
-            'fundSourceName' => $this->fundSourceName(Auth::user()->fund_source_id),
+            'fundSourceName' => $selectedPpmp->fund_source_name
+                ?? $this->currentFundSourceScope($fundSources),
+            'fundSources' => $fundSources,
+            'activeFundSourceId' => $this->activeFundSourceId($fundSources),
             'approvedPpmps' => $approvedPpmps,
             'selectedPpmp' => $selectedPpmp,
             'sourceItems' => $selectedPpmp ? $this->availablePpmpItems($selectedPpmp->id) : collect(),
@@ -77,8 +196,8 @@ class UnitController extends Controller
 
         $purchaseRequest = PurchaseRequest::create([
             'user_id' => $user->id,
-            'department_unit_id' => $user->department_unit_id,
-            'fund_source_id' => $user->fund_source_id,
+            'department_unit_id' => $ppmp->department_unit_id,
+            'fund_source_id' => $ppmp->fund_source_id,
             'ppmp_id' => $ppmp->id,
             'purpose' => $request->purpose,
             'status' => 'Draft',
@@ -126,9 +245,7 @@ class UnitController extends Controller
             'approverDesignation' => $isApprovedState && $reviewer ? ucfirst((string) $reviewer->role) : null,
             'documentDate' => $purchaseRequest->submitted_at ?: $purchaseRequest->created_at,
             'prNumber' => $this->formattedPurchaseRequestNumber($purchaseRequest),
-            'responsibilityCenterCode' => $purchaseRequest->ppmp_id
-                ? 'PPMP-' . str_pad((string) $purchaseRequest->ppmp_id, 3, '0', STR_PAD_LEFT)
-                : null,
+            'responsibilityCenterCode' => $this->responsibilityCenterCode($purchaseRequest->ppmp_id),
         ]);
     }
 
@@ -137,12 +254,7 @@ class UnitController extends Controller
         $purchaseRequest = $this->findOwnedPurchaseRequest($id);
         $this->ensureEditableRequest($purchaseRequest->status);
 
-        $approvedPpmps = Ppmp::query()
-            ->where('user_id', Auth::id())
-            ->where('status', 'Approved')
-            ->orderByDesc('fiscal_year')
-            ->orderByDesc('id')
-            ->get();
+        $approvedPpmps = $this->approvedPpmpsQuery()->get();
 
         $selectedPpmp = $approvedPpmps->firstWhere('id', $purchaseRequest->ppmp_id);
         $currentQuantities = PurchaseRequestItem::query()
@@ -191,8 +303,8 @@ class UnitController extends Controller
         }
 
         $purchaseRequest->update([
-            'department_unit_id' => Auth::user()->department_unit_id,
-            'fund_source_id' => Auth::user()->fund_source_id,
+            'department_unit_id' => $ppmp->department_unit_id,
+            'fund_source_id' => $ppmp->fund_source_id,
             'ppmp_id' => $ppmp->id,
             'purpose' => $request->purpose,
         ]);
@@ -356,32 +468,61 @@ class UnitController extends Controller
 
     public function viewRemainingItems(Request $request)
     {
-        $approvedPpmps = Ppmp::query()
-            ->where('user_id', Auth::id())
-            ->where('status', 'Approved')
-            ->orderByDesc('fiscal_year')
-            ->orderByDesc('id')
-            ->get();
+        $fundSources = $this->accessibleFundSources();
+        $categories = $this->categories();
+        $activeFundSourceId = $this->activeFundSourceId($fundSources);
+        $approvedPpmps = $this->approvedPpmpsQuery(false)->get();
 
         $selectedPpmpId = $request->filled('ppmp_id') ? (int) $request->ppmp_id : null;
 
-        $items = PpmpItem::query()
-            ->join('ppmps', 'ppmp_items.ppmp_id', '=', 'ppmps.id')
-            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.id')
+        $query = PpmpItem::query()
+            ->join('ppmps', 'ppmp_items.ppmp_id', '=', 'ppmps.ppmp_id')
+            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.fund_src_id')
+            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.category_id')
             ->where('ppmps.user_id', Auth::id())
             ->where('ppmps.status', 'Approved')
-            ->when($selectedPpmpId, function ($query) use ($selectedPpmpId) {
-                $query->where('ppmps.id', $selectedPpmpId);
-            })
             ->select(
                 'ppmp_items.*',
-                'ppmps.id as ppmp_reference',
+                'ppmps.ppmp_id as ppmp_reference',
+                'ppmps.ppmp_no',
                 'ppmps.status as ppmp_status',
                 'ppmps.fiscal_year',
                 'categories.name as category_name'
             )
-            ->orderByDesc('ppmp_items.id')
-            ->get()
+            ->orderByDesc('ppmp_items.ppmp_item_id');
+
+        if ($request->has('fund_source_id')) {
+            if ($request->filled('fund_source_id')) {
+                $fsId = (int) $request->fund_source_id;
+                if ($fundSources->contains('id', $fsId)) {
+                    $query->where('ppmps.fund_source_id', $fsId);
+                }
+            }
+        } elseif ($activeFundSourceId) {
+            $query->where('ppmps.fund_source_id', $activeFundSourceId);
+        }
+
+        if ($selectedPpmpId) {
+            $query->where('ppmps.ppmp_id', $selectedPpmpId);
+        }
+
+        if ($request->filled('category_id')) {
+            $query->where('ppmp_items.category_id', (int) $request->category_id);
+        }
+
+        if ($request->filled('search')) {
+            $term = '%' . trim($request->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('ppmps.fiscal_year', 'like', $term)
+                    ->orWhere('ppmps.ppmp_no', 'like', $term)
+                    ->orWhere('fund_sources.name', 'like', $term)
+                    ->orWhere('categories.name', 'like', $term)
+                    ->orWhere('ppmp_items.item_name', 'like', $term)
+                    ->orWhere('ppmp_items.description', 'like', $term);
+            });
+        }
+
+        $items = $query->get()
             ->map(function ($item) {
                 $remaining = $this->remainingMetrics($item->id);
                 $item->used_quantity = $remaining['used_quantity'];
@@ -395,26 +536,58 @@ class UnitController extends Controller
         return view('unit.ppmp.remaining', [
             'items' => $items,
             'approvedPpmps' => $approvedPpmps,
+            'fundSources' => $fundSources,
+            'categories' => $categories,
             'selectedPpmpId' => $selectedPpmpId,
         ]);
     }
 
-    public function history()
+    public function history(Request $request)
     {
-        $purchaseRequests = $this->purchaseRequestQuery()
+        $fundSources = $this->accessibleFundSources();
+        $activeFundSourceId = $this->activeFundSourceId($fundSources);
+
+        $query = $this->purchaseRequestQuery(false)
             ->where('purchase_requests.user_id', Auth::id())
             ->where('purchase_requests.status', 'Completed')
-            ->orderByDesc('purchase_requests.id')
-            ->get();
+            ->orderByDesc('purchase_requests.pr_id');
 
-        return view('unit.purchase_requests.history', compact('purchaseRequests'));
+        if ($request->has('fund_source_id')) {
+            if ($request->filled('fund_source_id')) {
+                $fsId = (int) $request->fund_source_id;
+                if ($fundSources->contains('id', $fsId)) {
+                    $query->where('purchase_requests.fund_source_id', $fsId);
+                }
+            }
+        } elseif ($activeFundSourceId) {
+            $query->where('purchase_requests.fund_source_id', $activeFundSourceId);
+        }
+
+        if ($request->filled('search')) {
+            $term = '%' . trim($request->search) . '%';
+            $query->where(function ($q) use ($term, $request) {
+                $q->where('purchase_requests.purpose', 'like', $term)
+                    ->orWhere('department_units.name', 'like', $term)
+                    ->orWhere('fund_sources.name', 'like', $term);
+                if (is_numeric(trim($request->search))) {
+                    $q->orWhere('purchase_requests.pr_id', (int) trim($request->search));
+                }
+            });
+        }
+
+        $purchaseRequests = $query->get();
+
+        return view('unit.purchase_requests.history', compact('purchaseRequests', 'fundSources'));
     }
 
     public function profile()
     {
+        $fundSources = $this->accessibleFundSources();
+
         return view('unit.profile', [
             'departmentName' => $this->departmentName(Auth::user()->department_unit_id),
-            'fundSourceName' => $this->fundSourceName(Auth::user()->fund_source_id),
+            'fundSourceName' => $this->currentFundSourceScope($fundSources),
+            'fundSources' => $fundSources,
         ]);
     }
 
@@ -422,36 +595,42 @@ class UnitController extends Controller
     {
         return $this->purchaseRequestQuery()
             ->where('purchase_requests.user_id', Auth::id())
-            ->where('purchase_requests.id', $id)
+            ->where('purchase_requests.pr_id', $id)
             ->firstOrFail();
     }
 
-    private function purchaseRequestQuery()
+    private function purchaseRequestQuery(bool $applyActiveFundFilter = false)
     {
-        return PurchaseRequest::query()
-            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.id')
+        $query = PurchaseRequest::query()
+            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->select(
                 'purchase_requests.*',
                 'department_units.name as department_name',
                 'fund_sources.name as fund_source_name',
-                DB::raw('(select count(*) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.id) as items_count'),
-                DB::raw('(select coalesce(sum(purchase_request_items.estimated_budget), 0) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.id) as total_estimated_budget')
+                DB::raw('(select count(*) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.pr_id) as items_count'),
+                DB::raw('(select coalesce(sum(purchase_request_items.estimated_budget), 0) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.pr_id) as total_estimated_budget')
             );
+
+        if ($applyActiveFundFilter && ($activeFundSourceId = $this->activeFundSourceId())) {
+            $query->where('purchase_requests.fund_source_id', $activeFundSourceId);
+        }
+
+        return $query;
     }
 
     private function purchaseRequestItems(int $purchaseRequestId)
     {
         return PurchaseRequestItem::query()
-            ->leftJoin('categories', 'purchase_request_items.category_id', '=', 'categories.id')
-            ->leftJoin('ppmp_items', 'purchase_request_items.ppmp_item_id', '=', 'ppmp_items.id')
+            ->leftJoin('categories', 'purchase_request_items.category_id', '=', 'categories.category_id')
+            ->leftJoin('ppmp_items', 'purchase_request_items.ppmp_item_id', '=', 'ppmp_items.ppmp_item_id')
             ->select(
                 'purchase_request_items.*',
                 'categories.name as category_name',
                 'ppmp_items.item_name as source_item_name'
             )
             ->where('purchase_request_id', $purchaseRequestId)
-            ->orderBy('purchase_request_items.id')
+            ->orderBy('purchase_request_items.pr_item_id')
             ->get();
     }
 
@@ -461,7 +640,8 @@ class UnitController extends Controller
             return null;
         }
 
-        return DB::table('department_units')->where('id', $id)->value('name');
+        return UnitFundDepartmentResolver::resolvedDepartmentName($id)
+            ?: DB::table('department_units')->where('department_unit_id', $id)->value('name');
     }
 
     private function fundSourceName($id): ?string
@@ -470,16 +650,95 @@ class UnitController extends Controller
             return null;
         }
 
-        return DB::table('fund_sources')->where('id', $id)->value('name');
+        return DB::table('fund_sources')->where('fund_src_id', $id)->value('name');
+    }
+
+    private function approvedPpmpsQuery(bool $applyActiveFundFilter = false)
+    {
+        $query = Ppmp::query()
+            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.fund_src_id')
+            ->where('user_id', Auth::id())
+            ->where('status', 'Approved')
+            ->select('ppmps.*', 'fund_sources.name as fund_source_name');
+
+        if ($applyActiveFundFilter && ($activeFundSourceId = $this->activeFundSourceId())) {
+            $query->where('fund_source_id', $activeFundSourceId);
+        }
+
+        return $query
+            ->orderByDesc('fiscal_year')
+            ->orderByDesc('ppmp_id');
+    }
+
+    private function accessibleFundSources(?User $user = null): Collection
+    {
+        $user ??= Auth::user();
+
+        return UnitFundDepartmentResolver::fundSourcesForDepartment($user?->department_unit_id);
+    }
+
+    private function categories(): Collection
+    {
+        if (!Schema::hasTable('categories')) {
+            return collect();
+        }
+
+        return Category::query()->orderBy('name')->get();
+    }
+
+    private function activeFundSource(Collection $fundSources): ?object
+    {
+        $activeFundSourceId = (int) session('unit_active_fund_source_id');
+
+        return $fundSources->first(
+            fn ($fundSource) => (int) $fundSource->id === $activeFundSourceId
+        );
+    }
+
+    private function activeFundSourceId(?Collection $fundSources = null): ?int
+    {
+        $fundSource = $this->activeFundSource($fundSources ?? $this->accessibleFundSources());
+
+        return $fundSource ? (int) $fundSource->id : null;
+    }
+
+    private function currentFundSourceScope(?Collection $fundSources = null): ?string
+    {
+        $fundSources ??= $this->accessibleFundSources();
+        $activeFundSource = $this->activeFundSource($fundSources);
+
+        if ($activeFundSource) {
+            return $activeFundSource->name;
+        }
+
+        if ($fundSources->isEmpty()) {
+            return null;
+        }
+
+        return $fundSources->count() === 1
+            ? $fundSources->first()->name
+            : 'All fund sources';
+    }
+
+    private function responsibilityCenterCode(?int $ppmpId): ?string
+    {
+        if (!$ppmpId) {
+            return null;
+        }
+
+        $ppmp = Ppmp::query()->find($ppmpId);
+
+        return $ppmp?->ppmp_no
+            ?: 'PPMP-' . str_pad((string) $ppmpId, 3, '0', STR_PAD_LEFT);
     }
 
     private function availablePpmpItems(int $ppmpId, ?int $excludeRequestId = null, array $currentQuantities = [])
     {
         return PpmpItem::query()
-            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'ppmp_items.category_id', '=', 'categories.category_id')
             ->where('ppmp_items.ppmp_id', $ppmpId)
             ->select('ppmp_items.*', 'categories.name as category_name')
-            ->orderBy('ppmp_items.id')
+            ->orderBy('ppmp_items.ppmp_item_id')
             ->get()
             ->map(function ($item) use ($excludeRequestId, $currentQuantities) {
                 $remaining = $this->remainingMetrics($item->id, $excludeRequestId);
@@ -554,12 +813,12 @@ class UnitController extends Controller
         $ppmpItem = PpmpItem::findOrFail($ppmpItemId);
 
         $query = PurchaseRequestItem::query()
-            ->join('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.id')
+            ->join('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.pr_id')
             ->where('purchase_request_items.ppmp_item_id', $ppmpItemId)
-            ->whereIn('purchase_requests.status', ['Confirmed', 'Completed']);
+            ->whereIn('purchase_requests.status', ['Confirmed', 'Completed', 'On-Going']);
 
         if ($excludeRequestId) {
-            $query->where('purchase_requests.id', '!=', $excludeRequestId);
+            $query->where('purchase_requests.pr_id', '!=', $excludeRequestId);
         }
 
         $used = $query->selectRaw('COALESCE(SUM(purchase_request_items.quantity), 0) as total_quantity, COALESCE(SUM(purchase_request_items.estimated_budget), 0) as total_budget')
@@ -578,7 +837,7 @@ class UnitController extends Controller
 
     private function ensureEditableRequest(string $status): void
     {
-        if (!in_array($status, ['Draft', 'Disapproved'], true)) {
+        if (!in_array($status, ['Draft', 'Disapproved', 'Canceled'], true)) {
             abort(403);
         }
     }

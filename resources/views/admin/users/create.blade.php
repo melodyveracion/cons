@@ -2,17 +2,17 @@
 
 @section('content')
 <div class="page-shell">
-    <div class="page-header">
+    <div class="page-header page-header--actions">
         <div>
             <h1 class="page-title">Create User Account</h1>
             <p class="page-subtitle">
-                Create a new unit or BAC account. Unit accounts must be linked to one college and one unique fund source.
+                Add a unit or BAC account. One user per unit; that user accesses all fund sources under the assigned unit.
             </p>
         </div>
-        <a href="/admin/users" class="btn-edit">Back to Users</a>
+        <a href="/admin/users" class="btn-edit">← Back to Users</a>
     </div>
 
-    <div class="panel-card">
+    <div class="panel-card form-panel">
         <form method="POST" action="/admin/users/store">
             @csrf
 
@@ -63,14 +63,8 @@
                                 </option>
                             @endforeach
                         </select>
-                    </div>
-                    <div>
-                        <label>Fund Source</label>
-                        <select name="fund_source_id" id="fundSourceSelect">
-                            <option value="">Select Fund Source</option>
-                        </select>
                         <div class="helper-text" style="margin-top:8px;">
-                            Only one unit user can be assigned to each fund source.
+                            Only one unit user can be created for each college or unit.
                         </div>
                     </div>
                 </div>
@@ -87,9 +81,6 @@
     const roleSelect = document.getElementById('roleSelect');
     const unitFields = document.getElementById('unitFields');
     const commonFields = document.getElementById('commonFields');
-    const departmentSelect = document.getElementById('departmentSelect');
-    const fundSelect = document.getElementById('fundSourceSelect');
-    let selectedFundSource = "{{ old('fund_source_id') }}";
 
     function syncRoleFields() {
 
@@ -109,34 +100,6 @@
 
     roleSelect.addEventListener('change', syncRoleFields);
     syncRoleFields();
-
-    // LOAD FUND SOURCES
-    departmentSelect.addEventListener('change', function() {
-        let deptId = this.value;
-
-        if (!deptId) {
-            fundSelect.innerHTML = '<option value="">Select Fund Source</option>';
-            return;
-        }
-
-        fundSelect.innerHTML = '<option>Loading...</option>';
-
-        fetch('/admin/fund-sources/' + deptId)
-            .then(response => response.json())
-            .then(data => {
-
-                fundSelect.innerHTML = '<option value="">Select Fund Source</option>';
-
-                data.forEach(fund => {
-                    fundSelect.innerHTML +=
-                        `<option value="${fund.id}" ${String(fund.id) === String(selectedFundSource) ? 'selected' : ''}>${fund.name}</option>`;
-                });
-            });
-    });
-
-    if (departmentSelect.value) {
-        departmentSelect.dispatchEvent(new Event('change'));
-    }
 </script>
 
 @endsection

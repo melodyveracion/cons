@@ -7,6 +7,9 @@
     @include('auth.partials.no-cache-guard')
 </head>
 <body>
+
+<div class="overlay"></div>
+
 <div class="container">
     <div class="left">
         <h1>ConsoliData</h1>

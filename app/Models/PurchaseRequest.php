@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExposesPrimaryKeyAsId;
 use Illuminate\Database\Eloquent\Model;
 
 class PurchaseRequest extends Model
 {
+    use ExposesPrimaryKeyAsId;
+
+    protected $primaryKey = 'pr_id';
+
     protected $fillable = [
         'user_id',
         'department_unit_id',
@@ -20,6 +25,8 @@ class PurchaseRequest extends Model
         'reviewed_at',
         'award_notice_path',
         'failure_notice_path',
+        'bac_notice_type',
+        'bac_notice_path',
     ];
 
     protected $casts = [

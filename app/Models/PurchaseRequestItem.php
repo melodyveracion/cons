@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExposesPrimaryKeyAsId;
 use Illuminate\Database\Eloquent\Model;
 
 class PurchaseRequestItem extends Model
 {
+    use ExposesPrimaryKeyAsId;
+
+    protected $primaryKey = 'pr_item_id';
+
     protected $fillable = [
         'purchase_request_id',
         'ppmp_item_id',

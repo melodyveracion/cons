@@ -25,7 +25,7 @@
             <input type="hidden" name="ppmp_id" value="{{ $selectedPpmp->id }}">
 
             <label>Approved PPMP</label>
-            <input type="text" value="PPMP #{{ $selectedPpmp->id }} | FY {{ $selectedPpmp->fiscal_year ?: '-' }} | {{ $selectedPpmp->status }}" disabled>
+            <input type="text" value="{{ $selectedPpmp->ppmp_no ?: ('Draft Ref #' . $selectedPpmp->id) }} | FY {{ $selectedPpmp->fiscal_year ?: '-' }} | {{ $selectedPpmp->status }}" disabled>
 
             <label for="purpose">Purpose / Justification</label>
             <textarea id="purpose" name="purpose" rows="3" required>{{ old('purpose', $purchaseRequest->purpose) }}</textarea>

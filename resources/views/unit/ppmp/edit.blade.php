@@ -12,7 +12,7 @@
 @endphp
 <div class="page-header">
     <div>
-        <h1>PPMP #{{ $ppmp->id }}</h1>
+        <h1>{{ $ppmp->ppmp_no ?: ('PPMP Draft Ref #' . $ppmp->id) }}</h1>
         <p>Add item entries, review the current item list, and submit the PPMP once everything is ready.</p>
     </div>
     <a href="{{ route('unit.ppmp.index') }}" class="btn btn-primary">Back to PPMP List</a>
@@ -60,7 +60,7 @@
         </p>
     @endif
 
-    <form action="{{ route('unit.ppmp.addItem', $ppmp->id) }}" method="POST" data-confirm="Add this PPMP item?">
+    <form id="add-ppmp-item-form" action="{{ route('unit.ppmp.addItem', $ppmp->id) }}" method="POST" data-confirm="Add this PPMP item?">
         @csrf
 
         <label for="preset_item_id">Preset Item</label>
@@ -222,25 +222,27 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        const presetSelect = document.getElementById('preset_item_id');
-        const categorySelect = document.getElementById('category_id');
-        const codeInput = document.querySelector('input[name="uacs_code"]');
-        const itemNameInput = document.querySelector('input[name="item_name"]');
-        const specificationsInput = document.querySelector('textarea[name="specifications"]');
-        const unitInput = document.querySelector('input[name="unit"]');
-        const q1Input = document.querySelector('input[name="quantity_q1"]');
-        const q2Input = document.querySelector('input[name="quantity_q2"]');
-        const q3Input = document.querySelector('input[name="quantity_q3"]');
-        const q4Input = document.querySelector('input[name="quantity_q4"]');
-        const unitCostInput = document.querySelector('input[name="unit_cost"]');
-        const totalQuantityDisplay = document.getElementById('total_quantity_display');
-        const estimatedBudgetDisplay = document.getElementById('estimated_budget_display');
+        const form = document.getElementById('add-ppmp-item-form');
+        if (!form) return;
 
-        if (!presetSelect || !itemNameInput || !q1Input || !q2Input || !q3Input || !q4Input || !unitCostInput || !totalQuantityDisplay || !estimatedBudgetDisplay) {
-            return;
-        }
+        const presetSelect = form.querySelector('#preset_item_id');
+        const categorySelect = form.querySelector('#category_id');
+        const codeInput = form.querySelector('input[name="uacs_code"]');
+        const itemNameInput = form.querySelector('input[name="item_name"]');
+        const specificationsInput = form.querySelector('textarea[name="specifications"]');
+        const unitInput = form.querySelector('input[name="unit"]');
+        const q1Input = form.querySelector('input[name="quantity_q1"]');
+        const q2Input = form.querySelector('input[name="quantity_q2"]');
+        const q3Input = form.querySelector('input[name="quantity_q3"]');
+        const q4Input = form.querySelector('input[name="quantity_q4"]');
+        const unitCostInput = form.querySelector('input[name="unit_cost"]');
+        const totalQuantityDisplay = form.querySelector('#total_quantity_display');
+        const estimatedBudgetDisplay = form.querySelector('#estimated_budget_display');
+
+        if (!presetSelect) return;
 
         function recalculateTotals() {
+            if (!q1Input || !q2Input || !q3Input || !q4Input || !unitCostInput || !totalQuantityDisplay || !estimatedBudgetDisplay) return;
             const quantity = [
                 parseFloat(q1Input.value || '0'),
                 parseFloat(q2Input.value || '0'),
@@ -254,52 +256,34 @@
 
         function applyPreset() {
             const option = presetSelect.options[presetSelect.selectedIndex];
-
             if (!option || !option.value) {
+                if (categorySelect) categorySelect.value = '';
+                if (codeInput) codeInput.value = '';
+                if (itemNameInput) itemNameInput.value = '';
+                if (unitInput) unitInput.value = '';
+                if (unitCostInput) unitCostInput.value = '';
+                recalculateTotals();
                 return;
             }
 
-            if (categorySelect) {
-                categorySelect.value = option.dataset.categoryId || '';
-            }
-
-            if (codeInput) {
-                codeInput.value = option.dataset.partLabel || '';
-            }
-
-            if (itemNameInput) {
-                itemNameInput.value = option.dataset.itemName || '';
-            }
-
-            if (unitInput) {
-                unitInput.value = option.dataset.unit || '';
-            }
-
-            if (unitCostInput) {
-                unitCostInput.value = option.dataset.price || '';
-            }
-
-            if (specificationsInput && specificationsInput.value.trim() === '') {
-                specificationsInput.value = '';
-            }
+            if (categorySelect) categorySelect.value = String(option.dataset.categoryId ?? '');
+            if (codeInput) codeInput.value = String(option.dataset.partLabel ?? '');
+            if (itemNameInput) itemNameInput.value = String(option.dataset.itemName ?? '');
+            if (unitInput) unitInput.value = String(option.dataset.unit ?? '');
+            if (unitCostInput) unitCostInput.value = String(option.dataset.price ?? '');
+            if (specificationsInput && !specificationsInput.value.trim()) specificationsInput.value = '';
 
             recalculateTotals();
         }
 
-        presetSelect.addEventListener('change', function () {
-            applyPreset();
-        });
+        presetSelect.addEventListener('change', applyPreset);
+        presetSelect.addEventListener('input', applyPreset);
 
         [q1Input, q2Input, q3Input, q4Input, unitCostInput].forEach(function (input) {
-            input.addEventListener('input', function () {
-                recalculateTotals();
-            });
+            if (input) input.addEventListener('input', recalculateTotals);
         });
 
-        if (presetSelect.value !== '') {
-            applyPreset();
-        }
-
+        if (presetSelect.value) applyPreset();
         recalculateTotals();
     });
 </script>

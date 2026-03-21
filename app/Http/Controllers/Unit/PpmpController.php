@@ -8,8 +8,10 @@ use App\Models\Notification;
 use App\Models\Ppmp;
 use App\Models\PpmpItem;
 use App\Models\PresetItem;
+use App\Support\UnitFundDepartmentResolver;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -17,30 +19,73 @@ use Illuminate\Support\Facades\Schema;
 
 class PpmpController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $ppmps = Ppmp::query()
-            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.id')
+        $fundSources = $this->accessibleFundSources();
+        $categories = $this->categories();
+        $activeFundSourceId = $this->activeFundSourceId($fundSources);
+
+        $query = Ppmp::query()
+            ->leftJoin('department_units', 'ppmps.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'ppmps.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->where('ppmps.user_id', Auth::id())
             ->select(
                 'ppmps.*',
                 'department_units.name as department_name',
                 'fund_sources.name as fund_source_name',
-                DB::raw('(select count(*) from ppmp_items where ppmp_items.ppmp_id = ppmps.id) as items_count'),
-                DB::raw('(select coalesce(sum(ppmp_items.estimated_budget), 0) from ppmp_items where ppmp_items.ppmp_id = ppmps.id) as total_estimated_budget')
+                DB::raw('(select count(*) from ppmp_items where ppmp_items.ppmp_id = ppmps.ppmp_id) as items_count'),
+                DB::raw('(select coalesce(sum(ppmp_items.estimated_budget), 0) from ppmp_items where ppmp_items.ppmp_id = ppmps.ppmp_id) as total_estimated_budget')
             )
-            ->orderByDesc('ppmps.id')
-            ->get();
+            ->orderByDesc('ppmps.ppmp_id');
 
-        return view('unit.ppmp.index', compact('ppmps'));
+        if ($request->has('fund_source_id')) {
+            if ($request->filled('fund_source_id')) {
+                $fsId = (int) $request->fund_source_id;
+                if ($fundSources->contains('id', $fsId)) {
+                    $query->where('ppmps.fund_source_id', $fsId);
+                }
+            }
+        } elseif ($activeFundSourceId) {
+            $query->where('ppmps.fund_source_id', $activeFundSourceId);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('ppmps.status', $request->status);
+        }
+
+        if ($request->filled('category_id')) {
+            $query->whereExists(function ($q) use ($request) {
+                $q->select(DB::raw(1))
+                    ->from('ppmp_items')
+                    ->whereColumn('ppmp_items.ppmp_id', 'ppmps.ppmp_id')
+                    ->where('ppmp_items.category_id', (int) $request->category_id);
+            });
+        }
+
+        if ($request->filled('search')) {
+            $term = '%' . trim($request->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('ppmps.fiscal_year', 'like', $term)
+                    ->orWhere('ppmps.ppmp_no', 'like', $term)
+                    ->orWhere('ppmps.status', 'like', $term)
+                    ->orWhere('fund_sources.name', 'like', $term);
+            });
+        }
+
+        $ppmps = $query->get();
+
+        return view('unit.ppmp.index', compact('ppmps', 'fundSources', 'categories'));
     }
 
     public function create()
     {
+        $fundSources = $this->accessibleFundSources();
+
         return view('unit.ppmp.create', [
             'departmentName' => $this->departmentName(Auth::user()->department_unit_id),
-            'fundSourceName' => $this->fundSourceName(Auth::user()->fund_source_id),
+            'fundSourceName' => $this->currentFundSourceScope($fundSources),
+            'fundSources' => $fundSources,
+            'activeFundSourceId' => $this->activeFundSourceId($fundSources),
             'currentYear' => now()->year,
         ]);
     }
@@ -48,23 +93,33 @@ class PpmpController extends Controller
     public function store(Request $request)
     {
         $user = Auth::user();
+        $fundSources = $this->accessibleFundSources($user);
 
-        if (!$user->department_unit_id || !$user->fund_source_id) {
+        if (!$user->department_unit_id || $fundSources->isEmpty()) {
             return back()->withErrors([
-                'error' => 'Your account must have an assigned department and fund source before creating a PPMP.',
+                'error' => 'Your account must have an assigned unit with at least one fund source before creating a PPMP.',
             ]);
         }
 
         $request->validate([
             'fiscal_year' => 'required|integer|min:2000|max:2100',
+            'fund_source_id' => 'required|integer',
         ]);
+
+        $selectedFundSource = $this->resolveAccessibleFundSource((int) $request->fund_source_id, $fundSources);
+
+        if (!$selectedFundSource) {
+            return back()->withErrors([
+                'fund_source_id' => 'Select a valid fund source for this PPMP.',
+            ])->withInput();
+        }
 
         $status = $this->normalizeStatus($request->input('status') === 'Submitted' ? 'Submitted' : 'Draft');
 
         $ppmp = Ppmp::create([
             'user_id' => $user->id,
-            'department_unit_id' => $user->department_unit_id,
-            'fund_source_id' => $user->fund_source_id,
+            'department_unit_id' => $selectedFundSource->department_unit_id,
+            'fund_source_id' => $selectedFundSource->id,
             'fiscal_year' => $request->fiscal_year,
             'status' => $status,
             'submitted_at' => $status === 'Submitted' ? now() : null,
@@ -77,7 +132,7 @@ class PpmpController extends Controller
             $this->notifyReviewers(
                 $ppmp,
                 'PPMP Submitted',
-                'PPMP #' . $ppmp->id . ' was submitted by ' . $user->name . ' for review.'
+                $this->ppmpReferenceLabel($ppmp) . ' was submitted by ' . $user->name . ' for review.'
             );
         }
 
@@ -88,9 +143,13 @@ class PpmpController extends Controller
 
     public function showUploadForm()
     {
+        $fundSources = $this->accessibleFundSources();
+
         return view('unit.ppmp.upload', [
             'departmentName' => $this->departmentName(Auth::user()->department_unit_id),
-            'fundSourceName' => $this->fundSourceName(Auth::user()->fund_source_id),
+            'fundSourceName' => $this->currentFundSourceScope($fundSources),
+            'fundSources' => $fundSources,
+            'activeFundSourceId' => $this->activeFundSourceId($fundSources),
             'currentYear' => now()->year,
         ]);
     }
@@ -99,21 +158,31 @@ class PpmpController extends Controller
     {
         $request->validate([
             'fiscal_year' => 'required|integer|min:2000|max:2100',
+            'fund_source_id' => 'required|integer',
             'csv_file' => 'required|file|mimes:csv,txt',
         ]);
 
         $user = Auth::user();
+        $fundSources = $this->accessibleFundSources($user);
 
-        if (!$user->department_unit_id || !$user->fund_source_id) {
+        if (!$user->department_unit_id || $fundSources->isEmpty()) {
             return back()->withErrors([
-                'csv_file' => 'Your account must have an assigned department and fund source before uploading a PPMP.',
+                'csv_file' => 'Your account must have an assigned unit with at least one fund source before uploading a PPMP.',
             ]);
+        }
+
+        $selectedFundSource = $this->resolveAccessibleFundSource((int) $request->fund_source_id, $fundSources);
+
+        if (!$selectedFundSource) {
+            return back()->withErrors([
+                'fund_source_id' => 'Select a valid fund source for this PPMP upload.',
+            ])->withInput();
         }
 
         $ppmp = Ppmp::create([
             'user_id' => $user->id,
-            'department_unit_id' => $user->department_unit_id,
-            'fund_source_id' => $user->fund_source_id,
+            'department_unit_id' => $selectedFundSource->department_unit_id,
+            'fund_source_id' => $selectedFundSource->id,
             'fiscal_year' => $request->fiscal_year,
             'status' => $this->normalizeStatus('Submitted'),
             'submitted_at' => now(),
@@ -182,7 +251,7 @@ class PpmpController extends Controller
         $this->notifyReviewers(
             $ppmp,
             'PPMP Submitted',
-            'PPMP #' . $ppmp->id . ' was uploaded and submitted by ' . $user->name . ' for review.'
+            $this->ppmpReferenceLabel($ppmp) . ' was uploaded and submitted by ' . $user->name . ' for review.'
         );
 
         return redirect()
@@ -235,7 +304,7 @@ class PpmpController extends Controller
             $this->notifyReviewers(
                 $ppmp,
                 'PPMP Submitted',
-                'PPMP #' . $ppmp->id . ' was submitted by ' . Auth::user()->name . ' for review.'
+                $this->ppmpReferenceLabel($ppmp) . ' was submitted by ' . Auth::user()->name . ' for review.'
             );
 
             return back()->with('success', 'PPMP submitted for validation.');
@@ -357,7 +426,8 @@ class PpmpController extends Controller
             return null;
         }
 
-        return DB::table('department_units')->where('id', $id)->value('name');
+        return UnitFundDepartmentResolver::resolvedDepartmentName($id)
+            ?: DB::table('department_units')->where('department_unit_id', $id)->value('name');
     }
 
     private function fundSourceName($id): ?string
@@ -366,7 +436,60 @@ class PpmpController extends Controller
             return null;
         }
 
-        return DB::table('fund_sources')->where('id', $id)->value('name');
+        return DB::table('fund_sources')->where('fund_src_id', $id)->value('name');
+    }
+
+    private function accessibleFundSources(?User $user = null): Collection
+    {
+        $user ??= Auth::user();
+
+        return UnitFundDepartmentResolver::fundSourcesForDepartment($user?->department_unit_id);
+    }
+
+    private function activeFundSourceId(?Collection $fundSources = null): ?int
+    {
+        $fundSources ??= $this->accessibleFundSources();
+        $activeFundSourceId = (int) session('unit_active_fund_source_id');
+
+        $activeFundSource = $fundSources->first(
+            fn ($fundSource) => (int) $fundSource->id === $activeFundSourceId
+        );
+
+        return $activeFundSource ? (int) $activeFundSource->id : null;
+    }
+
+    private function currentFundSourceScope(?Collection $fundSources = null): ?string
+    {
+        $fundSources ??= $this->accessibleFundSources();
+        $activeFundSourceId = $this->activeFundSourceId($fundSources);
+
+        if ($activeFundSourceId) {
+            return $fundSources->firstWhere('id', $activeFundSourceId)?->name;
+        }
+
+        if ($fundSources->isEmpty()) {
+            return null;
+        }
+
+        return $fundSources->count() === 1
+            ? $fundSources->first()->name
+            : 'All fund sources';
+    }
+
+    private function resolveAccessibleFundSource(int $fundSourceId, ?Collection $fundSources = null): ?object
+    {
+        $fundSources ??= $this->accessibleFundSources();
+
+        return $fundSources->first(
+            fn ($fundSource) => (int) $fundSource->id === $fundSourceId
+        );
+    }
+
+    private function ppmpReferenceLabel(Ppmp $ppmp): string
+    {
+        return $ppmp->ppmp_no
+            ? 'PPMP ' . $ppmp->ppmp_no
+            : 'PPMP draft ref #' . $ppmp->id;
     }
 
     private function rowIsEmpty(array $row): bool
@@ -521,7 +644,7 @@ class PpmpController extends Controller
         }
 
         return PresetItem::query()
-            ->select('id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
+            ->select('project_id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
             ->orderBy('item_name')
             ->get();
     }
@@ -533,7 +656,7 @@ class PpmpController extends Controller
         }
 
         return PresetItem::query()
-            ->select('id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
+            ->select('project_id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
             ->find($id);
     }
 
@@ -544,7 +667,7 @@ class PpmpController extends Controller
         }
 
         return PresetItem::query()
-            ->select('id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
+            ->select('project_id', 'category_id', 'part_label', 'item_name', 'unit', 'price')
             ->where('item_name', $itemName)
             ->first();
     }

@@ -25,8 +25,11 @@ class PurchaseRequestController extends Controller
             $query->where('purchase_requests.department_unit_id', $request->department_unit_id);
         }
 
-        $requests = $query->orderByDesc('purchase_requests.id')->get();
-        $departments = DB::table('department_units')->orderBy('name')->get();
+        $requests = $query->orderByDesc('purchase_requests.pr_id')->get();
+        $departments = DB::table('department_units')
+            ->selectRaw('department_unit_id as id, name')
+            ->orderBy('name')
+            ->get();
 
         return view('admin.requests.validate', compact('requests', 'departments'));
     }
@@ -34,7 +37,7 @@ class PurchaseRequestController extends Controller
     public function approve($id)
     {
         $purchaseRequest = PurchaseRequest::query()
-            ->where('id', $id)
+            ->whereKey($id)
             ->where('status', 'Submitted')
             ->first();
 
@@ -63,7 +66,7 @@ class PurchaseRequestController extends Controller
         ]);
 
         $purchaseRequest = PurchaseRequest::query()
-            ->where('id', $id)
+            ->whereKey($id)
             ->where('status', 'Submitted')
             ->first();
 
@@ -88,17 +91,18 @@ class PurchaseRequestController extends Controller
     public function consolidated()
     {
         $rows = DB::table('purchase_requests')
-            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.id')
+            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.fund_src_id')
+            ->whereIn('purchase_requests.status', ['Awarded', 'Completed'])
             ->select(
-                DB::raw('COALESCE(department_units.name, "Unassigned") as department_name'),
-                DB::raw('COALESCE(fund_sources.name, "Unassigned") as fund_source_name'),
+                DB::raw('COALESCE(MAX(department_units.name), "Unassigned") as department_name'),
+                DB::raw('COALESCE(MAX(fund_sources.name), "Unassigned") as fund_source_name'),
                 'purchase_requests.status',
                 DB::raw('COUNT(*) as total_requests')
             )
-            ->groupBy('department_units.name', 'fund_sources.name', 'purchase_requests.status')
-            ->orderBy('department_units.name')
-            ->orderBy('fund_sources.name')
+            ->groupBy('purchase_requests.department_unit_id', 'purchase_requests.fund_source_id', 'purchase_requests.status')
+            ->orderBy('department_name')
+            ->orderBy('fund_source_name')
             ->get();
 
         return view('admin.requests.consolidated', compact('rows'));
@@ -106,16 +110,24 @@ class PurchaseRequestController extends Controller
 
     public function printConsolidated(Request $request)
     {
-        $items = DB::table('purchase_request_items')
-            ->leftJoin('purchase_requests', 'purchase_request_items.purchase_request_id', '=', 'purchase_requests.id')
-            ->whereNotNull('purchase_requests.id')
-            ->whereIn('purchase_requests.status', ['Approved', 'Confirmed', 'Completed'])
+        $items = DB::table('consolidated_items')
+            ->whereIn('consol_item_id', function ($query) {
+                $query->select('consolidated_item_sources.consolidated_item_id')
+                    ->from('consolidated_item_sources')
+                    ->join('purchase_requests', 'consolidated_item_sources.purchase_request_id', '=', 'purchase_requests.pr_id')
+                    ->whereIn('purchase_requests.status', ['Awarded', 'Completed']);
+            })
             ->select(
-                'purchase_request_items.*',
-                'purchase_requests.id as purchase_request_reference'
+                'consolidated_items.consol_item_id',
+                'consolidated_items.category_id',
+                'consolidated_items.item_name',
+                'consolidated_items.specifications',
+                'consolidated_items.unit',
+                'consolidated_items.unit_price',
+                'consolidated_items.estimated_budget',
+                DB::raw('consolidated_items.total_quantity as quantity')
             )
-            ->orderBy('purchase_request_items.purchase_request_id')
-            ->orderBy('purchase_request_items.id')
+            ->orderBy('consolidated_items.consol_item_id')
             ->get();
 
         return view('prints.consolidated-request', [
@@ -135,7 +147,7 @@ class PurchaseRequestController extends Controller
             ->get();
 
         $departmentCounts = DB::table('purchase_requests')
-            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.id')
+            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.department_unit_id')
             ->select(
                 DB::raw('COALESCE(department_units.name, "Unassigned") as department_name'),
                 DB::raw('COUNT(*) as total_requests')
@@ -145,7 +157,7 @@ class PurchaseRequestController extends Controller
             ->get();
 
         $recentRequests = $this->baseQuery()
-            ->orderByDesc('purchase_requests.id')
+            ->orderByDesc('purchase_requests.pr_id')
             ->limit(10)
             ->get();
 
@@ -155,17 +167,18 @@ class PurchaseRequestController extends Controller
     private function baseQuery()
     {
         return PurchaseRequest::query()
-            ->leftJoin('users', 'purchase_requests.user_id', '=', 'users.id')
-            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.id')
-            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.id')
+            ->leftJoin('users', 'purchase_requests.user_id', '=', 'users.user_id')
+            ->leftJoin('department_units', 'purchase_requests.department_unit_id', '=', 'department_units.department_unit_id')
+            ->leftJoin('fund_sources', 'purchase_requests.fund_source_id', '=', 'fund_sources.fund_src_id')
             ->select(
                 'purchase_requests.*',
+                DB::raw('purchase_requests.pr_id as id'),
                 'users.name as user_name',
                 'users.email as user_email',
                 'department_units.name as department_name',
                 'fund_sources.name as fund_source_name',
-                DB::raw('(select count(*) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.id) as items_count'),
-                DB::raw('(select coalesce(sum(purchase_request_items.estimated_budget), 0) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.id) as total_estimated_budget')
+                DB::raw('(select count(*) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.pr_id) as items_count'),
+                DB::raw('(select coalesce(sum(purchase_request_items.estimated_budget), 0) from purchase_request_items where purchase_request_items.purchase_request_id = purchase_requests.pr_id) as total_estimated_budget')
             );
     }
 
@@ -177,7 +190,7 @@ class PurchaseRequestController extends Controller
             ->get();
 
         $departmentName = DB::table('department_units')
-            ->where('id', $purchaseRequest->department_unit_id)
+            ->where('department_unit_id', $purchaseRequest->department_unit_id)
             ->value('name') ?: 'Unassigned Unit';
 
         $baseMessage = 'Purchase request #' . $purchaseRequest->id . ' was ' . strtolower($status) . '.';
@@ -196,7 +209,7 @@ class PurchaseRequestController extends Controller
                 : $baseMessage;
 
             Notification::create([
-                'user_id' => $recipient->id,
+                'user_id' => $recipient->user_id,
                 'type' => 'purchase_request',
                 'reference_id' => $purchaseRequest->id,
                 'status' => $status,

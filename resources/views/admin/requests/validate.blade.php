@@ -9,45 +9,38 @@
         </p>
     </div>
 
-    <div class="panel-card">
-        <h2 style="margin-top:0;">Filters</h2>
-        <form method="GET" action="{{ route('admin.validate-request.index') }}" class="filter-grid">
-            <div>
+    <div class="panel-card panel-card--table">
+        <div class="panel-header">
+            <div class="inline-actions">
+                <h2>Request Review Queue</h2>
+                <span class="muted-text">{{ $requests->count() }} record(s)</span>
+            </div>
+        </div>
+
+        <form method="GET" action="{{ route('admin.validate-request.index') }}" class="filter-bar">
+            <div class="filter-field">
                 <label for="status">Status</label>
                 <select id="status" name="status">
-                    <option value="">All Statuses</option>
+                    <option value="">All statuses</option>
                     @foreach(['Draft', 'Submitted', 'Approved', 'Disapproved', 'Confirmed', 'Completed'] as $status)
-                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>
-                            {{ $status }}
-                        </option>
+                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>{{ $status }}</option>
                     @endforeach
                 </select>
             </div>
-
-            <div>
-                <label for="department_unit_id">Department / Unit</label>
+            <div class="filter-field">
+                <label for="department_unit_id">Unit</label>
                 <select id="department_unit_id" name="department_unit_id">
-                    <option value="">All Units</option>
+                    <option value="">All units</option>
                     @foreach($departments as $department)
-                        <option value="{{ $department->id }}" {{ (string) request('department_unit_id') === (string) $department->id ? 'selected' : '' }}>
-                            {{ $department->name }}
-                        </option>
+                        <option value="{{ $department->id }}" {{ (string) request('department_unit_id') === (string) $department->id ? 'selected' : '' }}>{{ $department->name }}</option>
                     @endforeach
                 </select>
             </div>
-
-            <div class="inline-actions">
-                <button type="submit" class="btn-primary">Apply Filter</button>
-                <a href="{{ route('admin.validate-request.index') }}" class="btn-edit">Reset</a>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a href="{{ route('admin.validate-request.index') }}" class="btn btn-secondary">Clear</a>
             </div>
         </form>
-    </div>
-
-    <div class="panel-card">
-        <div class="inline-actions" style="justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h2 style="margin:0;">Request Review Queue</h2>
-            <span class="muted-text">{{ $requests->count() }} record(s)</span>
-        </div>
 
         <div class="table-responsive">
             <table>
@@ -74,6 +67,8 @@
                                 'Confirmed' => 'status-badge status-confirmed',
                                 'Completed' => 'status-badge status-completed',
                                 'Disapproved' => 'status-badge status-disapproved',
+                                'Canceled' => 'status-badge status-disapproved',
+                                'On-Going' => 'status-badge status-confirmed',
                                 default => 'status-badge status-draft',
                             };
                         @endphp
